@@ -930,6 +930,14 @@
 }
 .hand-auto-item { padding: 7px 0; border-top: 1px solid rgba(54,118,93,.14); font-size: 12px; }
 .hand-auto-item:first-of-type { border-top: 0; }
+@keyframes pendFlash { 0%,100% { box-shadow: none; } 50% { box-shadow: 0 0 0 3px rgba(79,94,247,.35); } }
+#pendingList.flash { animation: pendFlash .55s ease-in-out 3; border-radius: 14px; }
+.notify-bar {
+  display: flex; align-items: center; gap: 10px; justify-content: space-between;
+  padding: 9px 14px; margin: 0 0 10px; border-radius: 12px; font-size: 12.5px;
+  background: rgba(79,94,247,.08); border: 1px solid rgba(79,94,247,.22); color: #33415c;
+}
+.notify-bar.hide { display: none; }
 </style>
 </head>
 <body>
@@ -1028,6 +1036,11 @@
       <ul class="todo-list" id="todoList">
         <li class="muted" style="font-size:12.5px">暂无进行中的任务清单（AI 更新任务进度后将实时显示在这里）。</li>
       </ul>
+    </div>
+
+    <div class="notify-bar hide" id="notifyBar">
+      <span>开启桌面通知：AI 审核不通过、或有操作等你审批时，系统弹窗提醒，点一下直接跳回来。</span>
+      <button class="btn primary sm" id="btnEnableNotify" type="button">开启通知</button>
     </div>
 
     <div id="pendingList">
@@ -2063,6 +2076,71 @@ $('pendingList').addEventListener('click', async e => {
   } catch (err) { toast(err.message); b.disabled = false; }
 });
 
+/* ===== 桌面系统通知 ===== */
+const notifiedIds = new Set();
+
+function notifySupported() { return typeof window !== 'undefined' && 'Notification' in window; }
+
+function syncNotifyBar() {
+  const bar = document.getElementById('notifyBar');
+  if (!bar) return;
+  if (!notifySupported() || Notification.permission === 'granted') { bar.classList.add('hide'); return; }
+  if (Notification.permission === 'denied') {
+    bar.classList.remove('hide');
+    bar.querySelector('span').textContent = '系统通知已被浏览器拒绝，请在地址栏左侧的站点设置里允许通知。';
+    const b = document.getElementById('btnEnableNotify');
+    if (b) b.style.display = 'none';
+    return;
+  }
+  bar.classList.remove('hide');
+}
+
+async function requestNotifyPermission() {
+  if (!notifySupported()) { toast('当前浏览器不支持桌面通知'); return; }
+  try {
+    const p = await Notification.requestPermission();
+    syncNotifyBar();
+    if (p === 'granted') {
+      toast('已开启桌面通知');
+      new Notification('mcp-hand', { body: '通知已开启，有待审批操作时我会提醒你。', tag: 'mcphand-hello' });
+    } else if (p === 'denied') {
+      toast('你拒绝了通知权限');
+    }
+  } catch (e) { toast('开启通知失败：' + e.message); }
+}
+
+function focusPending() {
+  try { window.focus(); } catch (e) {}
+  const el = document.getElementById('pendingList');
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.add('flash');
+  setTimeout(() => el.classList.remove('flash'), 2000);
+}
+
+function maybeNotifyPending(list) {
+  if (!Array.isArray(list)) return;
+  const alive = new Set(list.map(a => a && a.id).filter(Boolean));
+  for (const id of Array.from(notifiedIds)) if (!alive.has(id)) notifiedIds.delete(id);
+  if (!notifySupported() || Notification.permission !== 'granted') return;
+  list.forEach(a => {
+    if (!a || !a.id || notifiedIds.has(a.id)) return;
+    notifiedIds.add(a.id);
+    const isQ = a.kind === 'question';
+    const rv = a.review || {};
+    let title = isQ ? 'mcp-hand · AI 有个问题等你答' : 'mcp-hand · 有操作等你审批';
+    if (!isQ && rv.status === 'error') title = 'mcp-hand · AI 审核没通过，需要你决定';
+    else if (!isQ && rv.status === 'done' && rv.risk === 'high') title = 'mcp-hand · AI 判定高风险，需要你决定';
+    let body = isQ ? (a.question || a.reason || '') : (a.command || a.reason || '');
+    const n = new Notification(title, { body: String(body).slice(0, 140), tag: 'mcphand-' + a.id });
+    n.onclick = () => { focusPending(); try { n.close(); } catch (e) {} };
+  });
+}
+
+const notifyBtn = document.getElementById('btnEnableNotify');
+if (notifyBtn) notifyBtn.addEventListener('click', requestNotifyPermission);
+syncNotifyBar();
+
 async function refresh() {
   try {
     const d = await api('/api/state');
@@ -2111,6 +2189,8 @@ async function refresh() {
 
     // 待审批队列 & A 区提问卡片
     $('pendCount').textContent = String(d.pending.length);
+    maybeNotifyPending(d.pending);
+    syncNotifyBar();
     $('pendingList').innerHTML = d.pending.length ? d.pending.map(a => {
       if (a.kind === 'question') {
         const opts = Array.isArray(a.options) ? a.options : [];
