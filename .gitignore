@@ -1,0 +1,15 @@
+# 本机私人配置与凭据（绝对不要提交）
+hand.config.json
+*.local.json
+
+# 运行态目录（审计日志、快照、回收站、历史记录、锁文件）
+.hand/
+*.log
+
+# Wrangler / Node 缓存与打包产物
+worker/.wrangler/
+.wrangler/
+node_modules/
+*.zip
+.DS_Store
+Thumbs.db

@@ -1,0 +1,33 @@
+{
+  "relayUrl": "https://gemini.mcjf.site",
+  "inviteCode": "",
+  "setupDone": false,
+  "authMode": "",
+  "username": "",
+  "has2fa": false,
+  "deviceId": "dev-example000000",
+  "agentKey": "",
+  "mcpToken": "",
+  "uiPort": 8899,
+  "tier": "balanced",
+  "betaMode": false,
+  "roots": [
+    {
+      "path": "~/gemini-workspace",
+      "mode": "rw"
+    }
+  ],
+  "autoApprove": true,
+  "maxRisk": 0.4,
+  "aiReview": {
+    "enabled": true,
+    "provider": "free_qwen",
+    "baseUrl": "https://api.deepseek.com/v1",
+    "apiKey": "",
+    "model": "gemini-3.5-flash-lite",
+    "useDecisionModel": true,
+    "decisionModel": "gemini-decision-1",
+    "systemPrompt": "",
+    "timeoutMs": 15000
+  }
+}

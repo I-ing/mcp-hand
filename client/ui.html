@@ -1,0 +1,2353 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gemini Hand · 本地指挥中心</title>
+<style>
+  :root {
+    --bg: #eef2ff;
+    --card: #ffffff;
+    --soft: #f5f7fc;
+    --line: rgba(99, 115, 160, 0.14);
+    --line-strong: rgba(99, 115, 160, 0.24);
+    --ink: #161b2e;
+    --muted: #64708a;
+    --indigo: #4f5ef7;
+    --indigo-hover: #3f4ee8;
+    --indigo-soft: rgba(79, 94, 247, 0.10);
+    --ok: #15803d;
+    --ok-dot: #22c55e;
+    --ok-soft: rgba(34, 197, 94, 0.12);
+    --err: #dc2626;
+    --err-soft: rgba(239, 68, 68, 0.12);
+    --purple: #6d28d9;
+    --purple-soft: rgba(124, 58, 237, 0.11);
+    --mono: ui-monospace, SFMono-Regular, Consolas, "Cascadia Mono", monospace;
+    --sans: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    --shadow: 0 18px 42px -24px rgba(30, 41, 90, 0.22), 0 2px 10px -4px rgba(30, 41, 90, 0.06);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  *::-webkit-scrollbar { width: 6px; height: 6px; }
+  *::-webkit-scrollbar-track { background: transparent; }
+  *::-webkit-scrollbar-thumb { background: rgba(99, 115, 160, 0.26); border-radius: 999px; }
+  *::-webkit-scrollbar-thumb:hover { background: rgba(79, 94, 247, 0.45); }
+
+  body {
+    font-family: var(--sans);
+    color: var(--ink);
+    font-size: 14px;
+    line-height: 1.6;
+    min-height: 100vh;
+    background-color: #f4f6ff;
+    background-image:
+      radial-gradient(circle at 82% 8%, rgba(165, 180, 252, 0.34), transparent 38%),
+      radial-gradient(circle at 12% 88%, rgba(196, 181, 253, 0.26), transparent 42%),
+      radial-gradient(rgba(99, 115, 180, 0.13) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 18px 18px;
+    padding-bottom: 72px;
+  }
+
+  /* 顶部栏 */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: rgba(255, 255, 255, 0.86);
+    backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--line);
+  }
+  .topbar-inner {
+    max-width: 1380px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 12px 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    background: #fff;
+    border: 1px solid var(--line);
+    box-shadow: 0 4px 12px -6px rgba(30, 41, 90, 0.25);
+    display: grid;
+    place-items: center;
+    font: 800 14px var(--mono);
+    color: var(--indigo);
+  }
+  .brand-name { font-size: 15.5px; font-weight: 800; letter-spacing: -0.01em; }
+  .brand-sub { font-size: 12.5px; color: var(--muted); margin-left: 4px; font-weight: 500; }
+
+  .top-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: #fff;
+    border: 1px solid var(--line);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--err);
+    flex-shrink: 0;
+  }
+  .dot.on {
+    background: var(--ok-dot);
+    box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.22);
+  }
+
+  /* 主容器 */
+  .wrap {
+    max-width: 1380px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 32px 28px 0;
+    display: grid;
+    gap: 22px;
+  }
+  @media (max-width: 720px) {
+    .topbar-inner, .wrap { padding-inline: 16px; }
+  }
+
+  /* Hero 区 */
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(360px, 0.95fr);
+    gap: 28px;
+    align-items: center;
+  }
+  @media (max-width: 920px) {
+    .hero { grid-template-columns: 1fr; }
+  }
+  .eyebrow {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+    margin-bottom: 6px;
+  }
+  .hero h1 {
+    font-size: clamp(28px, 3.4vw, 38px);
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
+    margin-bottom: 8px;
+  }
+  .hero-desc {
+    font-size: 13.5px;
+    color: var(--muted);
+    margin-bottom: 18px;
+  }
+
+  /* 置顶一键复制 MCP 栏 */
+  .mcp-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(255, 255, 255, 0.94);
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    padding: 5px 6px 5px 18px;
+    box-shadow: 0 10px 26px -18px rgba(79, 94, 247, 0.35);
+    flex-wrap: wrap;
+  }
+  .mcp-bar input {
+    flex: 1;
+    min-width: 180px;
+    border: none;
+    background: transparent;
+    font: 500 12.5px var(--mono);
+    color: var(--ink);
+    outline: none;
+    padding: 4px 0;
+  }
+  .mcp-hint { margin-top: 8px; font-size: 12px; color: var(--muted); }
+
+  /* 右上角：工作区内容 + 调试模式 + 显眼设置入口 */
+  .quick-settings-card {
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    padding: 18px 20px;
+    box-shadow: var(--shadow);
+    display: grid;
+    gap: 12px;
+  }
+  .qs-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .qs-title {
+    font-size: 14px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .qs-badge {
+    font: 600 11px var(--mono);
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--soft);
+    color: var(--muted);
+  }
+  .qs-badge.beta { background: var(--purple-soft); color: var(--purple); }
+  .qs-ws-box {
+    background: var(--soft);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 10px 12px;
+    display: grid;
+    gap: 7px;
+  }
+  .qs-ws-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .qs-ws-list { display: grid; gap: 5px; max-height: 92px; overflow-y: auto; }
+  .qs-ws-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font: 500 11.5px var(--mono);
+    color: var(--ink);
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 5px 9px;
+  }
+  .qs-ws-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .qs-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 14px;
+    background: var(--soft);
+    border: 1px solid var(--line);
+    font-size: 12.5px;
+  }
+  .qs-label { font-weight: 700; color: var(--ink); }
+  .qs-sub { font-size: 11px; color: var(--muted); display: block; font-weight: 400; }
+
+  /* 按钮与全自定义控件（零原生样式） */
+  button { font-family: inherit; appearance: none; -webkit-appearance: none; }
+  .btn {
+    height: 36px;
+    padding: 0 16px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: #fff;
+    color: var(--ink);
+    font: 600 13px var(--sans);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    white-space: nowrap;
+    transition: all 0.16s ease;
+  }
+  .btn:hover { border-color: var(--indigo); color: var(--indigo); }
+  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .btn.primary {
+    background: var(--indigo);
+    border-color: var(--indigo);
+    color: #fff;
+    box-shadow: 0 8px 20px -10px rgba(79, 94, 247, 0.75);
+  }
+  .btn.primary:hover { background: var(--indigo-hover); color: #fff; }
+  .btn.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .btn.ok:hover { filter: brightness(1.06); color: #fff; }
+  .btn.err { border-color: #fecaca; color: var(--err); background: #fff; }
+  .btn.err:hover { background: #fef2f2; border-color: var(--err); }
+  .btn.sm { height: 30px; padding: 0 12px; font-size: 12px; }
+  .btn.xs { height: 24px; padding: 0 9px; font-size: 11px; }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+  .btn.ghost:hover { background: var(--soft); color: var(--ink); }
+
+  /* 全自定义滑动开关 */
+  .switch {
+    position: relative;
+    width: 42px;
+    height: 24px;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+  .switch input { position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none; }
+  .slider {
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: #cbd5e1;
+    cursor: pointer;
+    transition: 0.2s cubic-bezier(.4,0,.2,1);
+  }
+  .slider:before {
+    content: "";
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    left: 3px;
+    top: 3px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 2px 5px rgba(15,23,42,0.2);
+    transition: 0.2s cubic-bezier(.4,0,.2,1);
+  }
+  .switch input:checked + .slider { background: var(--indigo); }
+  .switch input:checked + .slider:before { transform: translateX(18px); }
+  .switch.green input:checked + .slider { background: var(--ok); }
+
+  /* 全自定义下拉组件（彻底替代原生 <select>） */
+  .cselect { position: relative; display: inline-block; min-width: 140px; }
+  .cselect.full { display: block; width: 100%; }
+  .cselect-btn {
+    width: 100%;
+    height: 38px;
+    padding: 0 14px;
+    border-radius: 12px;
+    border: 1px solid var(--line-strong);
+    background: var(--soft);
+    color: var(--ink);
+    font: 600 13px var(--sans);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    transition: all 0.16s ease;
+    text-align: left;
+  }
+  .cselect-btn:hover, .cselect.open .cselect-btn {
+    border-color: var(--indigo);
+    background: #fff;
+    box-shadow: 0 0 0 3px var(--indigo-soft);
+  }
+  .cselect.pill .cselect-btn {
+    height: 32px;
+    padding: 0 13px;
+    border-radius: 999px;
+    border-color: rgba(21, 128, 61, 0.24);
+    background: var(--ok-soft);
+    color: var(--ok);
+    font-size: 12px;
+  }
+  .cselect.pill.open .cselect-btn {
+    border-color: var(--ok);
+    box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.16);
+  }
+  .cselect-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cselect-arrow {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    opacity: 0.7;
+    transition: transform 0.18s ease;
+  }
+  .cselect.open .cselect-arrow { transform: rotate(180deg); }
+  .cselect-menu {
+    position: fixed;
+    z-index: 200;
+    background: rgba(255, 255, 255, 0.98);
+    backdrop-filter: blur(14px);
+    border: 1px solid var(--line-strong);
+    border-radius: 14px;
+    padding: 5px;
+    box-shadow: 0 18px 40px -14px rgba(15, 23, 42, 0.28);
+    display: none;
+    gap: 2px;
+    max-height: 260px;
+    overflow-y: auto;
+  }
+  .cselect-menu.open { display: grid; }
+  .cselect-opt {
+    border: none;
+    background: transparent;
+    color: var(--ink);
+    font: 500 13px var(--sans);
+    padding: 8px 11px;
+    border-radius: 10px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    text-align: left;
+    white-space: nowrap;
+    transition: background 0.12s;
+  }
+  .cselect-opt:hover { background: var(--soft); }
+  .cselect-opt.active { background: var(--indigo-soft); color: var(--indigo); font-weight: 700; }
+  .cselect-opt .chk { font-size: 12px; opacity: 0; }
+  .cselect-opt.active .chk { opacity: 1; }
+
+  /* 卡片 A 右上角分段胶囊 */
+  .seg {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--soft);
+    border: 1px solid var(--line);
+    gap: 2px;
+  }
+  .seg button {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font: 600 12px var(--sans);
+    padding: 5px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: 0.16s;
+  }
+  .seg button.active {
+    background: var(--ok);
+    color: #fff;
+    box-shadow: 0 2px 8px -3px rgba(21, 128, 61, 0.5);
+  }
+  .seg button.active.manual { background: var(--ink); color: #fff; }
+
+  /* 主卡片 */
+  .card {
+    background: rgba(255, 255, 255, 0.95);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    padding: 20px 24px;
+    box-shadow: var(--shadow);
+  }
+  .card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .sec-title { display: flex; align-items: center; gap: 10px; }
+  .sec-badge {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--soft);
+    border: 1px solid var(--line);
+    display: grid;
+    place-items: center;
+    font: 700 11.5px var(--mono);
+    color: var(--ink);
+    flex-shrink: 0;
+  }
+  .sec-title h2 { font-size: 16px; font-weight: 800; }
+  .sec-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; margin-left: 34px; }
+
+  /* 任务清单 */
+  .todo-box {
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 14px 18px;
+    background: #fff;
+    margin-bottom: 12px;
+  }
+  .todo-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13.5px;
+    font-weight: 750;
+    margin-bottom: 8px;
+  }
+  .todo-list { list-style: none; display: grid; gap: 7px; }
+  .todo-item { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--ink); }
+  .todo-item.done { color: var(--muted); text-decoration: line-through; }
+  .todo-dot { width: 7px; height: 7px; border-radius: 50%; background: #cbd5e1; flex-shrink: 0; }
+  .todo-item.done .todo-dot { background: var(--ok-dot); }
+  .todo-item.in_progress .todo-dot { background: var(--indigo); box-shadow: 0 0 0 3px var(--indigo-soft); }
+
+  /* 空状态 */
+  .empty-state {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 18px;
+    border-radius: 16px;
+    background: var(--soft);
+    border: 1px solid var(--line);
+  }
+  .empty-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: #fff;
+    border: 1px solid rgba(34, 197, 94, 0.35);
+    color: var(--ok);
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    flex-shrink: 0;
+  }
+
+  /* 列表项 */
+  .item {
+    padding: 13px 15px;
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    background: var(--soft);
+    margin-top: 10px;
+  }
+  .item:first-child { margin-top: 0; }
+  .item pre {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #141928;
+    color: #e6edf8;
+    font: 12px/1.55 var(--mono);
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font: 600 11px var(--mono);
+    background: #e9edf7;
+    color: var(--muted);
+  }
+  .tag.allow { background: var(--ok-soft); color: var(--ok); }
+  .tag.deny { background: var(--err-soft); color: var(--err); }
+  .tag.beta { background: var(--purple-soft); color: var(--purple); }
+
+  /* 底部双栏 */
+  .grid2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 22px;
+    align-items: start;
+  }
+  @media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
+  .scroll-list { display: grid; gap: 10px; max-height: 460px; overflow-y: auto; padding-right: 2px; }
+
+  /* Beta 面板 */
+  .beta-panel {
+    display: none;
+    border: 1px dashed rgba(109, 40, 217, 0.35);
+    background: linear-gradient(135deg, rgba(255,255,255,0.96), rgba(245,243,255,0.92));
+  }
+  .beta-panel.on { display: block; }
+  .beta-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 12px;
+  }
+  @media (max-width: 980px) { .beta-grid { grid-template-columns: 1fr; } }
+  .beta-card {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 16px;
+    display: grid;
+    gap: 10px;
+    align-content: start;
+  }
+  .beta-card h3 { font-size: 14px; font-weight: 800; }
+  .beta-step { font-size: 12px; color: var(--muted); line-height: 1.55; }
+  .beta-out {
+    padding: 9px 11px;
+    border-radius: 10px;
+    background: #141928;
+    color: #dbe6fb;
+    font: 11.5px/1.5 var(--mono);
+    max-height: 130px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+    display: none;
+  }
+  .beta-out.show { display: block; }
+
+  /* 弹窗与自定义确认框 */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background: rgba(15, 23, 42, 0.38);
+    backdrop-filter: blur(6px);
+    display: none;
+    place-items: center;
+    padding: 18px;
+  }
+  .modal-backdrop.open { display: grid; }
+  .modal {
+    width: min(820px, 100%);
+    max-height: 86vh;
+    background: #fff;
+    border-radius: 24px;
+    border: 1px solid var(--line);
+    box-shadow: 0 28px 64px -20px rgba(15, 23, 42, 0.35);
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .confirm-box {
+    width: min(420px, 100%);
+    background: #fff;
+    border-radius: 22px;
+    border: 1px solid var(--line);
+    box-shadow: 0 28px 64px -20px rgba(15, 23, 42, 0.35);
+    padding: 22px 24px;
+    display: grid;
+    gap: 14px;
+  }
+  .modal-head {
+    padding: 18px 22px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--line);
+  }
+  .modal-tabs {
+    display: flex;
+    gap: 6px;
+    padding: 10px 22px;
+    background: var(--soft);
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+  }
+  .tab-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font: 600 13px var(--sans);
+    padding: 6px 14px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .tab-btn.active {
+    background: #fff;
+    color: var(--indigo);
+    border-color: var(--line);
+    box-shadow: 0 2px 8px -4px rgba(30, 41, 90, 0.16);
+  }
+  .modal-body { padding: 20px 22px 24px; overflow-y: auto; }
+  .tab-pane { display: none; }
+  .tab-pane.active { display: grid; gap: 14px; }
+  .field { display: grid; gap: 6px; }
+  .field label { font-size: 12.5px; font-weight: 700; color: var(--ink); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 160px; }
+
+  input[type="text"], input[type="password"], input[type="number"], textarea {
+    appearance: none;
+    -webkit-appearance: none;
+    border: 1px solid var(--line-strong);
+    border-radius: 12px;
+    background: var(--soft);
+    color: var(--ink);
+    padding: 9px 12px;
+    font: inherit;
+    outline: none;
+    transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+  }
+  input[type="number"] { -moz-appearance: textfield; }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  input[type="text"]:focus, input[type="password"]:focus, input[type="number"]:focus, textarea:focus {
+    border-color: var(--indigo);
+    background: #fff;
+    box-shadow: 0 0 0 3px var(--indigo-soft);
+  }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+  .muted { color: var(--muted); font-size: 12.5px; }
+
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(8px);
+    background: #161b2e;
+    color: #fff;
+    padding: 10px 18px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    opacity: 0;
+    pointer-events: none;
+    transition: 0.2s;
+    z-index: 95;
+  }
+  .toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* 首次进入不可关闭的多用户引导弹窗 */
+  .onboard-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 120;
+    background: rgba(15, 23, 42, 0.56);
+    backdrop-filter: blur(12px);
+    display: none;
+    place-items: center;
+    padding: 18px;
+  }
+  .onboard-backdrop.open { display: grid; }
+  .onboard-modal {
+    width: min(760px, 100%);
+    max-height: 90vh;
+    background: #fff;
+    border-radius: 26px;
+    border: 1px solid var(--line);
+    box-shadow: 0 32px 80px -20px rgba(15, 23, 42, 0.45);
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .onboard-head {
+    padding: 22px 26px 16px;
+    background: linear-gradient(135deg, #f8faff, #eef2ff);
+    border-bottom: 1px solid var(--line);
+  }
+  .onboard-body {
+    padding: 22px 26px 26px;
+    overflow-y: auto;
+    display: grid;
+    gap: 16px;
+  }
+  .choice-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  @media (max-width: 680px) { .choice-grid { grid-template-columns: 1fr; } }
+  .choice-card {
+    border: 2px solid var(--line);
+    border-radius: 18px;
+    padding: 18px;
+    background: var(--soft);
+    cursor: pointer;
+    text-align: left;
+    display: grid;
+    gap: 8px;
+    transition: all 0.16s ease;
+  }
+  .choice-card:hover { border-color: rgba(79, 94, 247, 0.5); background: #fff; }
+  .choice-card.active {
+    border-color: var(--indigo);
+    background: #fff;
+    box-shadow: 0 12px 28px -18px rgba(79, 94, 247, 0.55);
+  }
+  .warn-banner {
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    color: #991b1b;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  .code-box {
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: #141928;
+    color: #dbe6fb;
+    font: 12px/1.55 var(--mono);
+    max-height: 210px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .vps-box {
+    margin-top: 8px;
+    padding: 14px 16px;
+    border-radius: 16px;
+    border: 1px dashed rgba(217, 119, 6, 0.45);
+    background: #fffbeb;
+    display: grid;
+    gap: 8px;
+  }
+/* 7788 风格审批动画：微光审查、指标胶囊、按钮动效与自动放行绿卡 */
+.hand-row { position: relative; transition: opacity .3s ease, transform .3s ease; overflow: hidden; }
+.hand-checking {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: #f5f3ff;
+  border: 1px solid #dbd6f8;
+  color: #4f46c5;
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+}
+.hand-checking::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.65), transparent);
+  transform: translateX(-100%);
+  animation: handShimmer 1.35s infinite;
+}
+@keyframes handShimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+.hand-spin {
+  width: 14px; height: 14px; flex: none;
+  border: 2px solid rgba(91, 82, 214, .22);
+  border-top-color: #5b52d6;
+  border-radius: 50%;
+  animation: spin .75s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.hand-metrics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.hand-metric {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 9px; border-radius: 999px;
+  border: 1px solid rgba(0,0,0,.09); font-size: 11px; font-weight: 600;
+}
+.hand-metric.is-good { border-color: #b7d7c4; background: #eef6f1; color: #245742; }
+.hand-metric.is-mid { border-color: #e4cf9f; background: #faf3e1; color: #8a5a12; }
+.hand-metric.is-bad { border-color: #e6a89b; background: #fdf3f1; color: #b23221; }
+.hand-review-note { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.hand-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 34px; padding: 0 15px; border-radius: 999px;
+  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  transition: transform .12s ease, box-shadow .16s ease, background .16s ease;
+}
+.hand-btn:active { transform: scale(.96); }
+.hand-allow {
+  border: 1px solid #cfd0f6;
+  background: linear-gradient(135deg, #6d6df2, #5b52d6);
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(91, 82, 214, .22);
+}
+.hand-allow:hover { background: linear-gradient(135deg, #5f5ff0, #4a42c8); box-shadow: 0 8px 20px rgba(91, 82, 214, .3); }
+.hand-deny { border: 1px solid var(--line); background: #fff; color: var(--muted); }
+.hand-deny:hover { border-color: #e6c4c4; background: #fdf3f3; color: #c04a4a; }
+.hand-auto-logs {
+  margin-top: 12px; padding: 10px 14px; border-radius: 12px;
+  border: 1px solid #d7e6dc; background: rgba(238, 246, 241, .65);
+}
+.hand-auto-logs-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 12px; font-weight: 650; color: #245742; cursor: pointer; list-style: none;
+}
+.hand-auto-item { padding: 7px 0; border-top: 1px solid rgba(54,118,93,.14); font-size: 12px; }
+.hand-auto-item:first-of-type { border-top: 0; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="logo">H</div>
+      <div>
+        <span class="brand-name">Gemini Hand</span>
+        <span class="brand-sub">本地指挥中心</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <div class="status-pill">
+        <i class="dot" id="connDot"></i>
+        <span id="connText">本机服务 · 连接中…</span>
+      </div>
+      <button class="btn sm" id="btnOpenSettingsTop">设置</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <div class="eyebrow">01 局势 · 当前</div>
+      <h1>现在，该先看哪里？</h1>
+      <p class="hero-desc" id="heroDesc">默认不读取额度，专注本机工作区边界与高风险命令审批。</p>
+
+      <div class="mcp-bar">
+        <input id="mcpUrl" readonly value="正在获取专属 MCP 地址…">
+        <button class="btn primary sm" id="btnCopyMcp">一键复制 MCP 地址</button>
+        <button class="btn sm ghost" id="btnRotate" title="重新生成 MCP Token">重置</button>
+      </div>
+      <div class="mcp-hint">粘贴到 Gemini / Claude / Cursor 的 Remote MCP 即可使用，本机零公网端口暴露。</div>
+    </div>
+
+    <aside class="quick-settings-card">
+      <div class="qs-head">
+        <div class="qs-title">
+          <span>工作区与调试控制</span>
+          <span class="qs-badge" id="betaBadge">标准模式</span>
+        </div>
+        <button class="btn primary sm" id="btnOpenSettings">打开全部设置</button>
+      </div>
+
+      <div class="qs-ws-box">
+        <div class="qs-ws-head">
+          <span>当前工作区（<span id="wsCount">0</span>）</span>
+          <button class="btn xs" id="btnQuickAddWs">+ 管理目录</button>
+        </div>
+        <div class="qs-ws-list" id="qsRootsList">
+          <div class="muted" style="font-size:12px">正在加载工作区…</div>
+        </div>
+      </div>
+
+      <div class="qs-row">
+        <div>
+          <span class="qs-label">Beta / Net 调试模式</span>
+          <span class="qs-sub">开启后可直接联调 DSH 额度、工位接入与跨工位传递</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="qsBetaToggle">
+          <span class="slider"></span>
+        </label>
+      </div>
+    </aside>
+  </section>
+
+  <!-- A · 现在要处理 -->
+  <section class="card" id="pendingCard">
+    <div class="card-head">
+      <div>
+        <div class="sec-title">
+          <span class="sec-badge">A</span>
+          <h2>现在要处理（<span id="pendCount">0</span>）</h2>
+        </div>
+        <div class="sec-sub">阻塞与高风险审批在先，其余事项按顺序排列</div>
+      </div>
+      <div class="row">
+        <div class="seg" role="group" aria-label="审批模式">
+          <button type="button" id="segManual">手动审批</button>
+          <button type="button" id="segAuto">AI 审核</button>
+        </div>
+        <!-- 自定义胶囊下拉：安全档位 -->
+        <div class="cselect pill align-right" id="csCardTier"></div>
+      </div>
+    </div>
+
+    <div class="todo-box" id="todoBox">
+      <div class="todo-head">
+        <span>任务清单</span>
+        <span class="muted" id="todoProgress">0/0 完成</span>
+      </div>
+      <ul class="todo-list" id="todoList">
+        <li class="muted" style="font-size:12.5px">暂无进行中的任务清单（AI 更新任务进度后将实时显示在这里）。</li>
+      </ul>
+    </div>
+
+    <div id="pendingList">
+      <div class="empty-state">
+        <div class="empty-icon">✓</div>
+        <div>
+          <strong style="font-size:13.5px">目前没有待决策事项</strong>
+          <div class="muted">出现阻塞或高风险操作时，它会先出现在这里。</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Beta / Net 交互接入面板 -->
+  <section class="card beta-panel" id="betaPanel">
+    <div class="card-head">
+      <div>
+        <div class="sec-title">
+          <span class="sec-badge" style="color:var(--purple);border-color:rgba(109,40,217,.3)">β</span>
+          <h2>Beta / Net 自主接入与调试</h2>
+          <span class="tag beta">内置接入动作 · 其余环境请自行调试</span>
+        </div>
+        <div class="sec-sub">默认不读取额度。填入你本地程序或服务地址后，直接点击下方操作按钮发起调试；后端服务与插件请按需自行部署。</div>
+      </div>
+      <button class="btn sm" id="btnSaveBetaQuick">保存接入参数</button>
+    </div>
+
+    <div class="beta-grid">
+      <div class="beta-card">
+        <h3>1. DSH 额度接入</h3>
+        <p class="beta-step">先打开 DSH 并安装好对应插件，填写 DSH 程序路径与调试端口，然后点击带调试端口重启并查询余额。</p>
+        <input type="text" id="betaDshPath" class="mono" placeholder="DSH 程序路径，如 C:\...\DSH.exe">
+        <div class="row">
+          <input type="number" id="betaDshPort" class="mono" style="width:110px" value="9222" placeholder="端口">
+          <input type="text" id="betaDshQuotaUrl" class="grow mono" placeholder="自定义余额接口 URL（可选）">
+        </div>
+        <div class="row">
+          <button class="btn primary sm" id="btnDshRestart">带调试端口重启</button>
+          <button class="btn sm" id="btnDshQuota">查询余额</button>
+        </div>
+        <pre class="beta-out" id="outDsh"></pre>
+      </div>
+
+      <div class="beta-card">
+        <h3>2. 工位设计接入</h3>
+        <p class="beta-step">启动你的本地工位服务后，点击下方按钮探测已在线工位，或将当前本机节点注册为一个工位。</p>
+        <input type="text" id="betaStationUrl" class="mono" placeholder="工位服务地址，如 http://127.0.0.1:7788">
+        <div class="row">
+          <button class="btn primary sm" id="btnStationProbe">探测工位状态</button>
+          <button class="btn sm" id="btnStationReg">注册当前为工位</button>
+        </div>
+        <pre class="beta-out" id="outStation"></pre>
+      </div>
+
+      <div class="beta-card">
+        <h3>3. 工位互相传递</h3>
+        <p class="beta-step">填写跨工位桥接地址与目标工位 ID，先测试连通性，再直接发送一条测试传递消息验证链路。</p>
+        <input type="text" id="betaBridgeUrl" class="mono" placeholder="桥接地址（留空默认用工位服务 /api/bridge）">
+        <div class="row">
+          <input type="text" id="betaBridgeTarget" class="mono" style="width:120px" value="broadcast" placeholder="目标工位">
+          <input type="text" id="betaBridgeMsg" class="grow mono" value="ping from gemini-hand-open" placeholder="测试消息">
+        </div>
+        <div class="row">
+          <button class="btn primary sm" id="btnBridgePing">测试连通性</button>
+          <button class="btn sm" id="btnBridgeSend">发送测试传递</button>
+        </div>
+        <pre class="beta-out" id="outBridge"></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- 底部双栏 -->
+  <section class="grid2">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="sec-title">
+            <span class="sec-badge">B</span>
+            <h2>最近进度报备</h2>
+          </div>
+          <div class="sec-sub">AI 执行任务期间主动回传的阶段进展</div>
+        </div>
+        <span class="tag" id="reportCount">0 条</span>
+      </div>
+      <div class="scroll-list" id="reportList"><p class="muted">暂无进度报备。</p></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="sec-title">
+            <span class="sec-badge">C</span>
+            <h2>放行 / 拒绝历史</h2>
+          </div>
+          <div class="sec-sub">自动审核与人工放行的最近操作审计记录（本地持久保存）</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="tag" id="historyCount">0 条</span>
+          <button class="btn sm" id="btnClearLogs">清空记录</button>
+        </div>
+      </div>
+      <div class="scroll-list" id="historyList"><p class="muted">暂无审批记录。</p></div>
+    </div>
+  </section>
+</main>
+
+<!-- 分类设置弹窗（全自定义控件，零原生样式） -->
+<div class="modal-backdrop" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <div class="modal">
+    <div class="modal-head">
+      <div>
+        <strong id="settingsTitle" style="font-size:16px">控制台分类设置</strong>
+        <div class="muted">所有配置仅保存在本机 hand.config.json</div>
+      </div>
+      <button class="btn sm" id="btnCloseSettings">关闭</button>
+    </div>
+
+    <div class="modal-tabs" id="settingsTabs">
+      <button class="tab-btn active" data-tab="conn">连接与中继</button>
+      <button class="tab-btn" data-tab="roots">工作区边界</button>
+      <button class="tab-btn" data-tab="review">AI 自动审核</button>
+      <button class="tab-btn" data-tab="beta">Beta / Net 模式</button>
+    </div>
+
+    <div class="modal-body">
+      <!-- 分类 1：连接与中继 -->
+      <div class="tab-pane active" data-pane="conn">
+        <div class="field">
+          <label>云端中继地址（Relay URL）</label>
+          <div class="row">
+            <input type="text" id="relayUrl" class="grow mono" placeholder="https://gemini.mcjf.site 或你的自建 Worker 域名">
+            <button class="btn primary" id="btnSaveRelay">保存并重连</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>安全档位（Tier）</label>
+          <div class="row">
+            <div class="cselect full grow" id="csModalTier"></div>
+            <button class="btn" id="btnSaveTier">保存档位</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>账号与 2FA 安全</label>
+          <div class="item" style="background:var(--soft)">
+            <div class="row" style="justify-content:space-between">
+              <div>
+                <strong id="accountSummary">当前未绑定多用户账号</strong>
+                <div class="muted" id="accountSub">可随时切换公网模式或为免费账号绑定 2FA 双重验证</div>
+              </div>
+              <div class="row">
+                <button class="btn sm" id="btnBind2faOpen" style="display:none">添加 2FA 密钥</button>
+                <button class="btn sm" id="btnRecoveryOpen">生成新恢复码</button>
+                <button class="btn sm" id="btnReopenOnboard">切换公网方式 / 账号</button>
+              </div>
+            </div>
+            <div id="bind2faPanel" style="display:none;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);gap:10px">
+              <div class="row">
+                <input type="text" id="bind2faSecret" class="grow mono" readonly>
+                <button class="btn sm" id="btnCopyBind2fa">复制密钥</button>
+              </div>
+              <div class="row">
+                <input type="password" id="bind2faPass" class="grow" placeholder="验证当前账号密码">
+                <input type="text" id="bind2faCode" style="width:150px" class="mono" placeholder="6 位 2FA 验证码">
+                <button class="btn primary sm" id="btnConfirmBind2fa">确认绑定 2FA</button>
+              </div>
+            </div>
+            <div id="recoveryPanel" style="display:none;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);gap:10px">
+              <div class="muted">生成 6 个新的一次性恢复码（旧恢复码会作废），用于忘记密码或丢失 2FA 时找回账号。</div>
+              <div class="row">
+                <input type="password" id="recGenPass" class="grow" placeholder="验证当前账号密码">
+                <button class="btn primary sm" id="btnConfirmGenRecovery">生成恢复码</button>
+              </div>
+              <div id="recGenResult" style="display:none;gap:8px">
+                <textarea id="recGenCodes" class="mono" rows="3" readonly></textarea>
+                <div class="row" style="justify-content:flex-end">
+                  <button class="btn sm" id="btnCopyRecGen">一键复制恢复码</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <label>设备标识与 Token 管理</label>
+          <div class="row">
+            <input type="text" id="deviceIdView" class="grow mono" readonly>
+            <button class="btn err" id="btnRotateModal">重置 MCP Token</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 分类 2：工作区边界 -->
+      <div class="tab-pane" data-pane="roots">
+        <p class="muted">AI 只能在以下允许目录内读写文件与执行命令，越界会被自动拦截。</p>
+        <div id="rootsList"></div>
+        <div class="row" style="margin-top:6px">
+          <input type="text" id="newRootPath" class="grow mono" placeholder="输入目录绝对路径，如 D:\Projects">
+          <div class="cselect" id="csRootMode" style="min-width:128px"></div>
+          <button class="btn primary" id="btnAddRoot">添加目录</button>
+        </div>
+      </div>
+
+      <!-- 分类 3：AI 自动审核 -->
+      <div class="tab-pane" data-pane="review">
+        <p class="muted">API Key 仅保存在本机 <code>hand.config.json</code>，绝不上传中继服务器；也可选用内置免费 Qwen 渠道（单 IP 每日限 500 次）。</p>
+
+        <div class="item" style="background:var(--soft)">
+          <div class="row" style="justify-content:space-between">
+            <div>
+              <strong>启用 AI 自动审核</strong>
+              <div class="muted">打开并保存后，低风险命令将自动放行</div>
+            </div>
+            <label class="switch green">
+              <input type="checkbox" id="revEnabled">
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>AI 提供商</label>
+          <div class="cselect full" id="csProvider"></div>
+        </div>
+
+        <!-- 免费审核渠道说明（谷歌优先/千问兜底） -->
+        <div class="item" id="freeQwenBox" style="display:none;background:#f0fdf4;border-color:rgba(21,128,61,0.22)">
+          <strong style="color:var(--ok)">正在使用最优谷歌/千问渠道</strong>
+          <div class="muted" style="margin-top:4px">无需填写 API Key，审核请求优先走中继的 Google 双模型通道（gemini-decision-1 + gemini-3.5-flash-lite 联合裁决，单请求 5 秒无响应自动切换备用模型），Google 不可用时自动切换千问兜底；单 IP 每日限制 500 次，超限自动回退人工审批。</div>
+        </div>
+
+        <!-- Google AI Studio 双模型开关 -->
+        <div class="item" id="geminiDecisionBox" style="display:none;background:#f5f7ff;border-color:rgba(79,94,247,0.22)">
+          <div class="row" style="justify-content:space-between">
+            <div>
+              <strong>启用 Decision 模型（默认开启）</strong>
+              <div class="muted">默认采用 gemini-decision-1 + gemini-3.5-flash-lite 双模型联合裁决；关闭后仅使用单模型（gemini-3.5-flash-lite）。</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="revUseDecision" checked>
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="field" id="decisionModelRow" style="margin-top:10px">
+            <label>Decision 模型名称</label>
+            <input type="text" id="revDecisionModel" class="mono" placeholder="gemini-decision-1">
+          </div>
+        </div>
+
+        <div class="field" id="baseUrlRow">
+          <label>Base URL</label>
+          <input type="text" id="revBaseUrl" class="mono" placeholder="https://api.deepseek.com/v1">
+        </div>
+        <div class="field" id="modelRow">
+          <label id="modelLabel">模型名称</label>
+          <input type="text" id="revModel" class="mono" placeholder="gemini-3.5-flash-lite">
+        </div>
+        <div class="field" id="keyRow">
+          <label>API Key</label>
+          <input type="password" id="revKey" class="mono" placeholder="填入 API Key（留空表示保持已保存的 Key 不变）">
+        </div>
+        <div class="row">
+          <button class="btn primary" id="btnSaveReview">保存审核配置</button>
+          <button class="btn" id="btnTestReview">测试连通性</button>
+        </div>
+        <div id="revTestMsg" class="muted"></div>
+      </div>
+
+      <!-- 分类 4：Beta / Net 模式 -->
+      <div class="tab-pane" data-pane="beta">
+        <div class="item" style="background:#faf5ff;border-color:rgba(109,40,217,0.22)">
+          <div class="row" style="justify-content:space-between">
+            <div>
+              <strong>启用 Beta / Net 调试模式</strong>
+              <div class="muted">默认不读取额度。开启后在主界面展开 DSH 额度、工位接入与跨工位传递的操作按钮，供你直接接入联调。</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="modalBetaToggle">
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+        <div class="muted">
+          提示：Beta 接口仅提供本机触发入口（如带调试端口启动、查询接口、探测/注册工位与发测试消息），插件安装与目标服务本身需按你自己的环境自行配置与验证。
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 首次打开不可关闭的公网接入引导弹窗 -->
+<div class="onboard-backdrop" id="onboardModal" role="dialog" aria-modal="true" aria-labelledby="onboardTitle">
+  <div class="onboard-modal">
+    <div class="onboard-head">
+      <div class="row" style="justify-content:space-between;align-items:flex-start">
+        <div>
+          <span class="tag" id="onboardBadge" style="background:var(--indigo-soft);color:var(--indigo)">首次配置 · 必须完成</span>
+          <h2 id="onboardTitle" style="font-size:20px;font-weight:800;margin-top:6px">欢迎使用 Gemini Hand，请选择公网接入方式</h2>
+          <div class="muted">每个用户独立隔离专属 MCP 后缀，完成接入后即可进入本地指挥中心。</div>
+        </div>
+        <button type="button" class="btn sm" id="btnCloseOnboard" style="display:none">× 关闭</button>
+      </div>
+    </div>
+
+    <div class="onboard-body">
+      <!-- 两种核心方式选择 -->
+      <div class="choice-grid">
+        <button type="button" class="choice-card active" id="choiceFree">
+          <div class="row" style="justify-content:space-between">
+            <strong style="font-size:15px">1. 免费公网链接</strong>
+            <span class="tag allow">推荐</span>
+          </div>
+          <span class="muted">创建或登录你的专属账号，立即获取带专属后缀的 MCP 链接，支持绑定 2FA 双重验证密钥。</span>
+        </button>
+
+        <button type="button" class="choice-card" id="choiceSelf">
+          <div class="row" style="justify-content:space-between">
+            <strong style="font-size:15px">2. 我自己配置公网链接</strong>
+            <span class="tag">自托管</span>
+          </div>
+          <span class="muted">按照部署指南自行配置公网中继，支持复制 Markdown 发给 AI Agent 自动执行。</span>
+        </button>
+      </div>
+
+      <!-- 面板一：免费公网链接（注册 / 登录 + 可选 2FA） -->
+      <div id="obFreePane" style="display:grid;gap:14px">
+        <div class="row" style="justify-content:space-between">
+          <div class="seg">
+            <button type="button" id="obTabReg" class="active">创建新账号</button>
+            <button type="button" id="obTabLogin">已有账号登录</button>
+            <button type="button" id="obTabRecover">忘记密码 / 找回</button>
+          </div>
+          <span class="muted">公共中继：<code id="obRelayView">https://gemini.mcjf.site</code></span>
+        </div>
+
+        <div class="warn-banner">
+          <strong>⚠️ 重要安全警告：</strong>绝对不要向任何人泄露你的用户名或密码！任何获得你账号密码的人都可以绑定并远程控制你的本机 MCP 节点。如果不放心，强烈建议开启下方的 <strong>2FA 动态密钥</strong>。
+        </div>
+
+        <!-- 注册表单 -->
+        <div id="obRegForm" style="display:grid;gap:12px">
+          <div class="field">
+            <label>用户名（3~32 位字母 / 数字 / _ / -）</label>
+            <input type="text" id="obRegUser" class="mono" placeholder="例如 alice_dev">
+          </div>
+          <div class="row">
+            <div class="field grow">
+              <label>密码（至少 6 位）</label>
+              <input type="password" id="obRegPass" placeholder="请输入强密码">
+            </div>
+            <div class="field grow">
+              <label>确认密码</label>
+              <input type="password" id="obRegPass2" placeholder="再次输入密码">
+            </div>
+          </div>
+
+          <!-- 可选 2FA 密钥 -->
+          <div class="item" style="background:#f5f7ff;border-color:rgba(79,94,247,0.24)">
+            <div class="row" style="justify-content:space-between">
+              <div>
+                <strong>为账户添加 2FA 密钥（可选，推荐）</strong>
+                <div class="muted">兼容 Google Authenticator / 微软验证器 / 1Password</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="obWant2fa">
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div id="ob2faBox" style="display:none;margin-top:12px;gap:10px">
+              <div class="muted">请把下方密钥手动添加到你的验证器 App，然后输入生成的 6 位验证码（或先妥善备份密钥）：</div>
+              <div class="row">
+                <input type="text" id="ob2faSecret" class="grow mono" readonly>
+                <button type="button" class="btn sm" id="btnCopyOb2fa">复制密钥</button>
+                <button type="button" class="btn sm" id="btnRegenOb2fa">换一个</button>
+              </div>
+              <input type="text" id="ob2faCode" class="mono" placeholder="输入验证器当前 6 位验证码（留空则直接绑定此密钥）">
+            </div>
+          </div>
+
+          <div class="row" style="justify-content:space-between">
+            <span class="muted" id="obRegMsg"></span>
+            <button type="button" class="btn primary" id="btnObRegister">创建账号并获取专属 MCP 链接</button>
+          </div>
+          <div id="obRegRecoveryBox" style="display:none;padding:12px;border-radius:10px;border:1px solid var(--ok);background:var(--soft);gap:8px">
+            <strong>请妥善保存这 6 个一次性恢复码（仅展示这一次）</strong>
+            <div class="muted">忘记密码或丢失 2FA 验证器时，可用任意一个恢复码重置密码并解绑 2FA。</div>
+            <textarea id="obRegRecoveryCodes" class="mono" rows="3" readonly></textarea>
+            <div class="row" style="justify-content:flex-end;gap:8px">
+              <button type="button" class="btn sm" id="btnCopyObRecovery">一键复制恢复码</button>
+              <button type="button" class="btn primary sm" id="btnDoneObRecovery">我已保存，进入控制台</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 登录表单 -->
+        <div id="obLoginForm" style="display:none;gap:12px">
+          <div class="field">
+            <label>用户名</label>
+            <input type="text" id="obLoginUser" class="mono" placeholder="输入已注册的用户名">
+          </div>
+          <div class="field">
+            <label>密码</label>
+            <input type="password" id="obLoginPass" placeholder="输入密码">
+          </div>
+          <div class="field">
+            <label>2FA 动态验证码（如账号开启了 2FA 则必填）</label>
+            <input type="text" id="obLogin2fa" class="mono" placeholder="6 位数字验证码，未开启可留空">
+          </div>
+          <div class="row" style="justify-content:space-between">
+            <button type="button" class="btn sm" id="btnGoRecover">忘记密码 / 丢失 2FA？</button>
+            <span class="muted" id="obLoginMsg"></span>
+            <button type="button" class="btn primary" id="btnObLogin">登录并连接专属 MCP</button>
+          </div>
+        </div>
+
+        <!-- 账号恢复表单 -->
+        <div id="obRecoverForm" style="display:none;gap:12px">
+          <div class="field">
+            <label>用户名</label>
+            <input type="text" id="obRecUser" class="mono" placeholder="输入要找回的用户名">
+          </div>
+          <div class="row" style="gap:8px">
+            <label class="row" style="gap:6px;cursor:pointer"><input type="radio" name="recMethod" value="code" checked> <span>使用一次性恢复码</span></label>
+            <label class="row" style="gap:6px;cursor:pointer"><input type="radio" name="recMethod" value="device"> <span>使用本机设备密钥（hand.config.json）</span></label>
+          </div>
+          <div class="field" id="obRecCodeField">
+            <label>一次性恢复码</label>
+            <input type="text" id="obRecCode" class="mono" placeholder="例如 A1B2-C3D4-E5F6">
+          </div>
+          <div class="field">
+            <label>新密码（至少 6 位）</label>
+            <input type="password" id="obRecPass" placeholder="输入新密码">
+          </div>
+          <div class="field">
+            <label>确认新密码</label>
+            <input type="password" id="obRecPass2" placeholder="再次输入新密码">
+          </div>
+          <label class="row" style="gap:8px;cursor:pointer">
+            <input type="checkbox" id="obRecReset2fa" checked>
+            <span>同时解绑旧的 2FA 验证器（丢失手机/验证器时请保持勾选）</span>
+          </label>
+          <div class="row" style="justify-content:space-between">
+            <button type="button" class="btn sm" id="btnBackLogin">← 返回登录</button>
+            <span class="muted" id="obRecMsg"></span>
+            <button type="button" class="btn primary" id="btnObRecover">重置密码并登录</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 面板二：自己配置公网链接（Markdown 发 Agent 置顶，VPS 命令放最下方并标不推荐） -->
+      <div id="obSelfPane" style="display:none;gap:14px">
+        <div class="field">
+          <label>填入你已配置好的公网中继地址</label>
+          <div class="row">
+            <input type="text" id="obSelfUrl" class="grow mono" placeholder="https://your-worker.workers.dev 或 https://your-domain.com">
+            <button type="button" class="btn primary" id="btnObSelfSave">保存并进入控制台</button>
+          </div>
+          <div class="muted" id="obSelfMsg"></div>
+        </div>
+
+        <!-- 方式一（推荐）：Markdown 发给 Agent 执行 -->
+        <div class="item" style="background:#f5f7ff;border-color:rgba(79,94,247,0.24);display:grid;gap:10px">
+          <div class="row" style="justify-content:space-between">
+            <div>
+              <strong>方式一：复制 Markdown 发给 AI Agent 自动配置</strong>
+              <span class="tag allow" style="margin-left:6px">推荐</span>
+              <div class="muted">把下方 Markdown 指南完整复制发给 Gemini / Claude / Cursor 等 Agent，让它帮你一步到位部署。</div>
+            </div>
+            <button type="button" class="btn primary sm" id="btnCopyAgentMd">一键复制 Markdown</button>
+          </div>
+          <pre class="code-box" id="obAgentMd"></pre>
+        </div>
+
+        <!-- 方式二（最下方 · 不推荐）：VPS 直接执行命令 -->
+        <div class="vps-box">
+          <div class="row" style="justify-content:space-between">
+            <div>
+              <strong style="color:#92400e">方式二：VPS 一键命令行部署</strong>
+              <span class="tag" style="background:rgba(217,119,6,0.16);color:#92400e;margin-left:6px">不推荐 · 仅限自有公网 VPS</span>
+              <div class="muted" style="color:#92400e">如果你有公网 VPS，可在服务器上直接运行此命令拉起中继并输出公网链接（普通用户请优先使用上方的免费公网链接或 Agent Markdown 方案）。</div>
+            </div>
+            <button type="button" class="btn sm" id="btnCopyVpsCmd">复制命令</button>
+          </div>
+          <pre class="code-box" id="obVpsCmd"></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 全自定义确认弹窗（替代原生 window.confirm） -->
+<div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true">
+  <div class="confirm-box">
+    <strong id="confirmTitle" style="font-size:15.5px">确认操作</strong>
+    <div id="confirmDesc" class="muted"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:4px">
+      <button class="btn sm" id="btnConfirmCancel">取消</button>
+      <button class="btn primary sm" id="btnConfirmOk">确定继续</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let currentRoots = [];
+let initialized = false;
+let latestReviewCfg = {};
+let latestConfig = {};
+
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('on');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.remove('on'), 2400);
+}
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+/* 自定义确认弹窗 */
+function customConfirm(title, desc) {
+  return new Promise(resolve => {
+    $('confirmTitle').textContent = title;
+    $('confirmDesc').textContent = desc;
+    $('confirmModal').classList.add('open');
+    const done = val => {
+      $('confirmModal').classList.remove('open');
+      $('btnConfirmOk').onclick = null;
+      $('btnConfirmCancel').onclick = null;
+      resolve(val);
+    };
+    $('btnConfirmOk').onclick = () => done(true);
+    $('btnConfirmCancel').onclick = () => done(false);
+  });
+}
+
+/* 全自定义下拉组件工厂（挂载到 body + fixed 定位，绝不被弹窗裁切，底部空间不足自动向上弹出） */
+const cselectRegistry = [];
+function createCustomSelect(el, options, initialValue, onChange) {
+  let value = initialValue;
+  const alignRight = el.classList.contains('align-right');
+  const arrowSvg = `<svg class="cselect-arrow" viewBox="0 0 20 20" fill="none"><path d="M5 7.5L10 12.5L15 7.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  el.innerHTML = `<button type="button" class="cselect-btn"><span class="cselect-label"></span>${arrowSvg}</button>`;
+  const btn = el.querySelector('.cselect-btn');
+  const label = el.querySelector('.cselect-label');
+  const menu = document.createElement('div');
+  menu.className = 'cselect-menu';
+  document.body.appendChild(menu);
+
+  function render() {
+    const cur = options.find(o => o.value === value) || options[0];
+    label.textContent = cur ? cur.label : '';
+    menu.innerHTML = options.map(o => `
+      <button type="button" class="cselect-opt ${o.value === value ? 'active' : ''}" data-val="${esc(o.value)}">
+        <span>${esc(o.label)}</span>
+        <span class="chk">✓</span>
+      </button>
+    `).join('');
+  }
+
+  function positionMenu() {
+    const rect = btn.getBoundingClientRect();
+    menu.style.minWidth = `${Math.max(rect.width, 140)}px`;
+    menu.style.visibility = 'hidden';
+    menu.classList.add('open');
+    const mw = menu.offsetWidth;
+    const mh = menu.offsetHeight;
+    let left = alignRight ? (rect.right - mw) : rect.left;
+    left = Math.max(10, Math.min(left, window.innerWidth - mw - 10));
+    const spaceBelow = window.innerHeight - rect.bottom - 10;
+    const top = (spaceBelow < mh && rect.top > mh + 10)
+      ? (rect.top - mh - 6)
+      : (rect.bottom + 6);
+    menu.style.left = `${left}px`;
+    menu.style.top = `${Math.max(10, top)}px`;
+    menu.style.visibility = 'visible';
+  }
+
+  function close() {
+    el.classList.remove('open');
+    menu.classList.remove('open');
+  }
+
+  btn.addEventListener('click', e => {
+    e.stopPropagation();
+    const willOpen = !el.classList.contains('open');
+    cselectRegistry.forEach(x => x.close());
+    if (willOpen) {
+      el.classList.add('open');
+      positionMenu();
+    }
+  });
+
+  menu.addEventListener('click', e => {
+    e.stopPropagation();
+    const opt = e.target.closest('.cselect-opt');
+    if (!opt) return;
+    value = opt.dataset.val;
+    render();
+    close();
+    if (onChange) onChange(value);
+  });
+
+  const apiObj = {
+    getValue: () => value,
+    setValue: (v) => { value = v; render(); },
+    close
+  };
+  cselectRegistry.push(apiObj);
+  render();
+  return apiObj;
+}
+document.addEventListener('click', () => cselectRegistry.forEach(x => x.close()));
+window.addEventListener('resize', () => cselectRegistry.forEach(x => x.close()));
+window.addEventListener('scroll', () => cselectRegistry.forEach(x => x.close()), true);
+
+const TIER_OPTS = [
+  { value: 'strict', label: '严格 (strict)' },
+  { value: 'balanced', label: '均衡 (balanced)' },
+  { value: 'relaxed', label: '宽松 (relaxed)' }
+];
+const ROOT_MODE_OPTS = [
+  { value: 'rw', label: '读写 (rw)' },
+  { value: 'ro', label: '只读 (ro)' }
+];
+const PROVIDER_OPTS = [
+  { value: '', label: '请选择 AI 提供商…' },
+  { value: 'free_qwen', label: '免费渠道（内置 Qwen · 每日单 IP 限 500 次）' },
+  { value: 'gemini', label: 'Google AI Studio（Decision + 3.5 Flash Lite）' },
+  { value: 'openai', label: 'OpenAI 兼容接口（DeepSeek / OpenAI / Ollama）' }
+];
+
+const csCardTier = createCustomSelect($('csCardTier'), TIER_OPTS, 'balanced', v => setTier(v));
+const csModalTier = createCustomSelect($('csModalTier'), TIER_OPTS, 'balanced', null);
+const csRootMode = createCustomSelect($('csRootMode'), ROOT_MODE_OPTS, 'rw', null);
+const csProvider = createCustomSelect($('csProvider'), PROVIDER_OPTS, '', () => syncProviderUI());
+
+function showBetaOut(id, obj) {
+  const el = $(id);
+  el.textContent = typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2);
+  el.classList.add('show');
+}
+
+function isReviewConfigured(cfg) {
+  if (!cfg || !cfg.provider || cfg.provider === 'off') return false;
+  if (cfg.provider === 'free_qwen') return true;
+  return Boolean(cfg.hasKey);
+}
+
+function getLocalBeta() { return localStorage.getItem('gh_beta_mode') === '1'; }
+function applyBetaUI(on) {
+  $('qsBetaToggle').checked = on;
+  $('modalBetaToggle').checked = on;
+  $('betaPanel').classList.toggle('on', on);
+  $('betaBadge').textContent = on ? 'Beta / Net' : '标准模式';
+  $('betaBadge').classList.toggle('beta', on);
+}
+
+/* 仅同步主界面卡片 A 的分段按钮，绝不覆盖弹窗内用户正在勾选的开关！ */
+function syncCardApprovalUI(enabled) {
+  $('segAuto').classList.toggle('active', enabled);
+  $('segManual').classList.toggle('active', !enabled);
+  $('segManual').classList.toggle('manual', !enabled);
+}
+
+function syncProviderUI() {
+  const p = csProvider.getValue();
+  const isFree = p === 'free_qwen';
+  const isGemini = p === 'gemini';
+  const isEmpty = !p;
+  $('freeQwenBox').style.display = isFree ? 'block' : 'none';
+  $('geminiDecisionBox').style.display = isGemini ? 'block' : 'none';
+  $('decisionModelRow').style.display = (isGemini && $('revUseDecision').checked) ? 'grid' : 'none';
+  $('baseUrlRow').style.display = (p === 'openai') ? 'grid' : 'none';
+  $('modelRow').style.display = (isFree || isEmpty) ? 'none' : 'grid';
+  $('keyRow').style.display = (isFree || isEmpty) ? 'none' : 'grid';
+  $('modelLabel').textContent = isGemini ? '轻量模型（默认 gemini-3.5-flash-lite）' : '模型名称';
+  if (isGemini) {
+    if (!$('revModel').value || $('revModel').value === 'deepseek-chat') $('revModel').value = 'gemini-3.5-flash-lite';
+    if (!$('revDecisionModel').value || $('revDecisionModel').value === 'gemini-3.5-flash' || $('revDecisionModel').value === 'gemini-3.5-flash-lite') {
+      $('revDecisionModel').value = 'gemini-decision-1';
+    }
+  }
+  if (p === 'openai' && (!$('revModel').value || $('revModel').value.startsWith('gemini-'))) {
+    $('revModel').value = 'deepseek-chat';
+  }
+}
+$('revUseDecision').addEventListener('change', syncProviderUI);
+
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const text = await r.text();
+  let j = {};
+  try { j = JSON.parse(text); } catch { j = { ok: false, error: text || `HTTP ${r.status}` }; }
+  if (!r.ok || j.ok === false) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+}
+
+/* 将当前服务端配置载入设置弹窗（仅在打开弹窗时同步，避免轮询冲掉用户编辑） */
+function loadSettingsFormFromConfig() {
+  const cfg = latestConfig || {};
+  const rev = latestReviewCfg || {};
+  $('relayUrl').value = cfg.relayUrl || '';
+  $('deviceIdView').value = `${cfg.deviceId || ''}  (UI 端口 ${cfg.uiPort || 8898})`;
+  csModalTier.setValue(cfg.tier || 'balanced');
+
+  $('revEnabled').checked = Boolean(rev.enabled);
+  const prov = ['free_qwen', 'gemini', 'openai'].includes(rev.provider) ? rev.provider : '';
+  csProvider.setValue(prov);
+  $('revBaseUrl').value = rev.baseUrl || '';
+  $('revModel').value = rev.model || (prov === 'gemini' ? 'gemini-3.5-flash-lite' : 'deepseek-chat');
+  $('revUseDecision').checked = rev.useDecisionModel !== false;
+  $('revDecisionModel').value = (rev.decisionModel && rev.decisionModel !== 'gemini-3.5-flash-lite') ? rev.decisionModel : 'gemini-decision-1';
+  $('revKey').value = '';
+  $('revKey').placeholder = rev.hasKey ? '已保存 API Key（留空保持不变，输入新值可覆盖）' : '填入 API Key';
+  syncProviderUI();
+}
+
+function openSettings(tab = 'conn') {
+  loadSettingsFormFromConfig();
+  $('settingsModal').classList.add('open');
+  switchTab(tab);
+}
+function closeSettings() {
+  $('settingsModal').classList.remove('open');
+  cselectRegistry.forEach(x => x.close());
+}
+function switchTab(tab) {
+  document.querySelectorAll('#settingsTabs .tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === tab));
+}
+$('btnOpenSettings').addEventListener('click', () => openSettings('conn'));
+$('btnOpenSettingsTop').addEventListener('click', () => openSettings('conn'));
+$('btnQuickAddWs').addEventListener('click', () => openSettings('roots'));
+$('btnCloseSettings').addEventListener('click', closeSettings);
+$('settingsModal').addEventListener('click', e => { if (e.target === $('settingsModal')) closeSettings(); });
+$('settingsTabs').addEventListener('click', e => {
+  const b = e.target.closest('.tab-btn');
+  if (b) switchTab(b.dataset.tab);
+});
+
+/* 卡片 A：手动/AI 切换 + 安全档位 */
+async function setAiReviewEnabled(enabled) {
+  if (enabled && !isReviewConfigured(latestReviewCfg)) {
+    syncCardApprovalUI(false);
+    toast('请先填写 AI 提供商（也可直接选用内置免费 Qwen 渠道）');
+    openSettings('review');
+    return;
+  }
+  syncCardApprovalUI(enabled);
+  try {
+    await api('/api/config', { aiReview: { enabled } });
+    toast(enabled ? '已切换为 AI 自动审核' : '已切换为手动审批');
+    refresh();
+  } catch (e) { toast(e.message); refresh(); }
+}
+$('segManual').addEventListener('click', () => setAiReviewEnabled(false));
+$('segAuto').addEventListener('click', () => setAiReviewEnabled(true));
+
+async function setTier(tier) {
+  csCardTier.setValue(tier);
+  csModalTier.setValue(tier);
+  try {
+    await api('/api/config', { tier });
+    toast(`安全档位已切换为 ${tier}`);
+  } catch (e) { toast(e.message); }
+}
+$('btnSaveTier').addEventListener('click', () => setTier(csModalTier.getValue()));
+
+/* Beta 开关 */
+async function setBetaMode(on) {
+  localStorage.setItem('gh_beta_mode', on ? '1' : '0');
+  applyBetaUI(on);
+  try { await api('/api/config', { betaMode: on }); } catch {}
+  toast(on ? '已开启 Beta / Net 调试模式' : '已关闭 Beta 模式');
+}
+$('qsBetaToggle').addEventListener('change', e => setBetaMode(e.target.checked));
+$('modalBetaToggle').addEventListener('change', e => setBetaMode(e.target.checked));
+
+/* Beta 接入参数与动作 */
+function collectBetaConfig() {
+  return {
+    dshPath: $('betaDshPath').value.trim(),
+    dshDebugPort: Number($('betaDshPort').value) || 9222,
+    dshQuotaUrl: $('betaDshQuotaUrl').value.trim(),
+    stationUrl: $('betaStationUrl').value.trim() || 'http://127.0.0.1:7788',
+    bridgeUrl: $('betaBridgeUrl').value.trim()
+  };
+}
+$('btnSaveBetaQuick').addEventListener('click', async () => {
+  try {
+    await api('/api/config', { betaConfig: collectBetaConfig() });
+    toast('Beta 接入参数已保存');
+  } catch (e) { toast(e.message); }
+});
+$('btnDshRestart').addEventListener('click', async () => {
+  showBetaOut('outDsh', '正在尝试带调试端口启动 DSH…');
+  try {
+    const j = await api('/api/beta/dsh-restart', collectBetaConfig());
+    showBetaOut('outDsh', j);
+    toast('已发送 DSH 调试端口启动指令');
+  } catch (e) { showBetaOut('outDsh', '失败：' + e.message + '\n（若刚更新代码，请先重启一次本地守护进程）'); }
+});
+$('btnDshQuota').addEventListener('click', async () => {
+  showBetaOut('outDsh', '正在查询 DSH 调试端口 / 余额接口…');
+  try {
+    const j = await api('/api/beta/dsh-quota', collectBetaConfig());
+    showBetaOut('outDsh', j);
+  } catch (e) { showBetaOut('outDsh', '查询失败：' + e.message); }
+});
+$('btnStationProbe').addEventListener('click', async () => {
+  showBetaOut('outStation', '正在探测工位服务…');
+  try {
+    const j = await api('/api/beta/stations-probe', collectBetaConfig());
+    showBetaOut('outStation', j);
+  } catch (e) { showBetaOut('outStation', '探测失败：' + e.message); }
+});
+$('btnStationReg').addEventListener('click', async () => {
+  showBetaOut('outStation', '正在尝试注册当前节点为工位…');
+  try {
+    const j = await api('/api/beta/stations-register', collectBetaConfig());
+    showBetaOut('outStation', j);
+  } catch (e) { showBetaOut('outStation', '注册失败：' + e.message); }
+});
+$('btnBridgePing').addEventListener('click', async () => {
+  showBetaOut('outBridge', '正在测试桥接连通性…');
+  try {
+    const j = await api('/api/beta/bridge-ping', collectBetaConfig());
+    showBetaOut('outBridge', j);
+  } catch (e) { showBetaOut('outBridge', '测试失败：' + e.message); }
+});
+$('btnBridgeSend').addEventListener('click', async () => {
+  showBetaOut('outBridge', '正在发送跨工位测试消息…');
+  try {
+    const j = await api('/api/beta/bridge-send', {
+      ...collectBetaConfig(),
+      target: $('betaBridgeTarget').value.trim(),
+      message: $('betaBridgeMsg').value.trim()
+    });
+    showBetaOut('outBridge', j);
+  } catch (e) { showBetaOut('outBridge', '发送失败：' + e.message); }
+});
+
+/* 工作区管理 */
+function renderRoots() {
+  $('wsCount').textContent = String(currentRoots.length);
+  $('qsRootsList').innerHTML = currentRoots.length ? currentRoots.map(r => `
+    <div class="qs-ws-item" title="${esc(r.path)}">
+      <span class="qs-ws-path">${esc(r.path)}</span>
+      <span class="tag">${esc(r.mode)}</span>
+    </div>`).join('') : '<div class="muted" style="font-size:12px">尚未配置工作区目录。</div>';
+
+  $('rootsList').innerHTML = currentRoots.length ? currentRoots.map((r, i) => `
+    <div class="item" style="display:flex;align-items:center;gap:8px;justify-content:space-between">
+      <span class="mono" style="word-break:break-all">${esc(r.path)}</span>
+      <span class="row" style="flex-wrap:nowrap">
+        <span class="tag">${esc(r.mode)}</span>
+        <button class="btn err sm" data-del-root="${i}">移除</button>
+      </span>
+    </div>`).join('') : '<p class="muted">暂无工作区目录。</p>';
+}
+$('rootsList').addEventListener('click', async e => {
+  const b = e.target.closest('[data-del-root]');
+  if (!b) return;
+  currentRoots.splice(Number(b.dataset.delRoot), 1);
+  await api('/api/config', { roots: currentRoots });
+  toast('工作区已更新');
+  renderRoots();
+  refresh();
+});
+$('btnAddRoot').addEventListener('click', async () => {
+  const p = $('newRootPath').value.trim();
+  if (!p) return toast('请先输入目录路径');
+  currentRoots.push({ path: p, mode: csRootMode.getValue() });
+  await api('/api/config', { roots: currentRoots });
+  $('newRootPath').value = '';
+  toast('已添加工作区目录');
+  renderRoots();
+  refresh();
+});
+
+/* MCP 复制 / 重置 / 中继保存 */
+$('btnCopyMcp').addEventListener('click', () => {
+  navigator.clipboard?.writeText($('mcpUrl').value).then(() => toast('已复制专属 MCP 地址'));
+});
+async function doRotate() {
+  const ok = await customConfirm('重置 MCP Token', '重置 Token 后需要重新把新地址绑定到 MCP 客户端，确定继续吗？');
+  if (!ok) return;
+  const j = await api('/api/config', { rotateTokens: true });
+  $('mcpUrl').value = j.mcpUrl;
+  toast('已生成新的 MCP Token');
+}
+$('btnRotate').addEventListener('click', doRotate);
+$('btnRotateModal').addEventListener('click', doRotate);
+
+$('btnSaveRelay').addEventListener('click', async () => {
+  try {
+    const j = await api('/api/config', { relayUrl: $('relayUrl').value.trim() });
+    $('mcpUrl').value = j.mcpUrl;
+    toast('中继地址已保存并重连');
+  } catch (e) { toast(e.message); }
+});
+
+/* AI 审核详细保存与测试 */
+$('btnSaveReview').addEventListener('click', async () => {
+  const provider = csProvider.getValue();
+  if ($('revEnabled').checked && !provider) {
+    return toast('请先选择 AI 提供商');
+  }
+  try {
+    await api('/api/config', {
+      aiReview: {
+        enabled: $('revEnabled').checked,
+        provider,
+        baseUrl: $('revBaseUrl').value.trim(),
+        model: $('revModel').value.trim(),
+        useDecisionModel: $('revUseDecision').checked,
+        decisionModel: $('revDecisionModel').value.trim() || 'gemini-decision-1',
+        apiKey: $('revKey').value.trim()
+      }
+    });
+    $('revKey').value = '';
+    toast('AI 自动审核配置已保存到本机');
+    await refresh();
+  } catch (e) { toast(e.message); }
+});
+$('btnTestReview').addEventListener('click', async () => {
+  const provider = csProvider.getValue();
+  if (!provider) return toast('请先选择 AI 提供商');
+  $('revTestMsg').textContent = '正在测试连通性…';
+  try {
+    const j = await api('/api/test-review', {
+      provider,
+      baseUrl: $('revBaseUrl').value.trim(),
+      model: $('revModel').value.trim(),
+      useDecisionModel: $('revUseDecision').checked,
+      decisionModel: $('revDecisionModel').value.trim() || 'gemini-decision-1',
+      apiKey: $('revKey').value.trim()
+    });
+    $('revTestMsg').textContent = `测试通过：decision=${j.result.decision} · ${j.result.reason}`;
+  } catch (e) {
+    $('revTestMsg').textContent = `测试失败：${e.message}`;
+  }
+});
+
+/* 审批操作 & A 区提问卡回复 */
+$('pendingList').addEventListener('click', async e => {
+  const ansBtn = e.target.closest('[data-answer]');
+  if (ansBtn) {
+    const aid = ansBtn.dataset.aid;
+    const answer = ansBtn.dataset.answer === '__input__'
+      ? (document.getElementById('qinput_' + aid)?.value || '').trim()
+      : ansBtn.dataset.answer;
+    if (!answer) return toast('请先输入回复内容');
+    ansBtn.disabled = true;
+    try {
+      await api('/api/decide', { action_id: aid, decision: 'answer', answer });
+      toast('已回复该提问');
+      refresh();
+    } catch (err) { toast(err.message); ansBtn.disabled = false; }
+    return;
+  }
+  const b = e.target.closest('[data-decide]');
+  if (!b) return;
+  b.disabled = true;
+  try {
+    await api('/api/decide', { action_id: b.dataset.aid, decision: b.dataset.decide });
+    toast(b.dataset.decide === 'allow' ? '已放行并执行' : '已拒绝该操作');
+    refresh();
+  } catch (err) { toast(err.message); b.disabled = false; }
+});
+
+async function refresh() {
+  try {
+    const d = await api('/api/state');
+    latestConfig = d.config || {};
+    latestReviewCfg = d.config?.aiReview || {};
+
+    // 首次未完成公网接入引导时，强制弹出不可关闭的引导窗口
+    if (latestConfig.setupDone === false) {
+      openOnboardModal();
+    }
+    updateAccountSummaryUI();
+
+    $('connDot').className = 'dot' + (d.connected ? ' on' : '');
+    $('connText').textContent = d.connected ? '本机服务 · 中继已连接' : `未连接${d.lastError ? ' · ' + d.lastError : ''}`;
+    $('mcpUrl').value = d.mcpUrl;
+
+    currentRoots = d.config.roots || [];
+    renderRoots();
+    $('heroDesc').textContent = `${currentRoots.length} 个工作区已加载（默认不读取额度），高风险命令将在此优先拦截确认。`;
+
+    syncCardApprovalUI(Boolean(latestReviewCfg.enabled) && isReviewConfigured(latestReviewCfg));
+    const tier = d.config.tier || 'balanced';
+    csCardTier.setValue(tier);
+
+    if (!initialized) {
+      initialized = true;
+      const bc = d.config.betaConfig || {};
+      $('betaDshPath').value = bc.dshPath || '';
+      $('betaDshPort').value = bc.dshDebugPort || 9222;
+      $('betaDshQuotaUrl').value = bc.dshQuotaUrl || '';
+      $('betaStationUrl').value = bc.stationUrl || 'http://127.0.0.1:7788';
+      $('betaBridgeUrl').value = bc.bridgeUrl || '';
+      const betaOn = typeof d.config.betaMode === 'boolean' ? d.config.betaMode : getLocalBeta();
+      applyBetaUI(betaOn);
+    }
+
+    // 任务清单
+    const todos = d.todos || [];
+    const doneCount = todos.filter(t => t.status === 'done').length;
+    $('todoProgress').textContent = `${doneCount}/${todos.length} 完成`;
+    $('todoList').innerHTML = todos.length ? todos.map(t => `
+      <li class="todo-item ${esc(t.status || 'pending')}">
+        <span class="todo-dot"></span>
+        <span>${esc(t.text)}</span>
+      </li>`).join('') : '<li class="muted" style="font-size:12.5px">暂无进行中的任务清单（AI 更新任务进度后将实时显示在这里）。</li>';
+
+    // 待审批队列 & A 区提问卡片
+    $('pendCount').textContent = String(d.pending.length);
+    $('pendingList').innerHTML = d.pending.length ? d.pending.map(a => {
+      if (a.kind === 'question') {
+        const opts = Array.isArray(a.options) ? a.options : [];
+        return `
+      <div class="item" style="background:#f5f7ff;border-color:rgba(79,94,247,0.28)">
+        <div class="row" style="justify-content:space-between">
+          <strong>💬 ${esc(a.title || 'AI 提问')}</strong>
+          <span class="tag beta">${esc(a.id)}</span>
+        </div>
+        <div style="margin-top:8px;font-size:13.5px;font-weight:600">${esc(a.question || a.reason)}</div>
+        ${opts.length ? `<div class="row" style="margin-top:10px">${opts.map(o => `<button class="btn primary sm" data-answer="${esc(o)}" data-aid="${esc(a.id)}">${esc(o)}</button>`).join('')}</div>` : ''}
+        <div class="row" style="margin-top:10px">
+          <input type="text" id="qinput_${esc(a.id)}" class="grow" placeholder="或在此输入自定义回复…">
+          <button class="btn ok sm" data-answer="__input__" data-aid="${esc(a.id)}">提交回复</button>
+        </div>
+      </div>`;
+      }
+      const rv = a.review || {};
+      const metrics = rv.metrics || {};
+      const rp = Number.isFinite(Number(metrics.riskProb)) ? Math.round(Number(metrics.riskProb) * 100) : null;
+      const ap = Number.isFinite(Number(metrics.allowProb)) ? Math.round(Number(metrics.allowProb) * 100) : null;
+      const reviewBlock = rv.status === 'checking'
+        ? `<div class="hand-checking"><span class="hand-spin"></span><span>${esc(rv.summary || 'AI 安全审查中…')}</span></div>`
+        : rv.status === 'error'
+          ? `<div class="hand-metrics">
+              <span class="hand-metric is-bad">审核失败</span>
+            </div><div class="hand-review-note">${esc(rv.summary || 'AI 审核报错或超时，请人工核对后再放行')}</div>`
+          : rv.status === 'done'
+          ? `<div class="hand-metrics">
+              <span class="hand-metric ${rv.consistent ? 'is-good' : 'is-bad'}">${rv.consistent ? '意图一致' : '意图存疑'}</span>
+              ${rp !== null ? `<span class="hand-metric ${rp <= 30 ? 'is-good' : rp <= 60 ? 'is-mid' : 'is-bad'}">风险 ${rp}%</span>` : ''}
+              ${ap !== null ? `<span class="hand-metric ${ap >= 70 ? 'is-good' : 'is-mid'}">放行 ${ap}%</span>` : ''}
+            </div>${rv.summary ? `<div class="hand-review-note">${esc(rv.summary)}</div>` : ''}`
+          : rv.summary ? `<div class="hand-review-note">${esc(rv.summary)}</div>` : '';
+      return `
+      <div class="item hand-row">
+        <div class="row" style="justify-content:space-between">
+          <strong>${esc(a.title || `${a.tool} · ${a.reason}`)}</strong>
+          <span class="mono muted">${esc(a.id)}</span>
+        </div>
+        ${a.command ? `<pre>${esc(a.command)}</pre>` : ''}
+        ${a.path ? `<div class="mono" style="margin-top:6px">${esc(a.path)}</div>` : ''}
+        ${reviewBlock}
+        <div class="row" style="margin-top:10px;gap:8px">
+          <button class="hand-btn hand-allow" data-decide="allow" data-aid="${esc(a.id)}">允许执行</button>
+          <button class="hand-btn hand-deny" data-decide="deny" data-aid="${esc(a.id)}">拒绝</button>
+        </div>
+      </div>`;
+    }).join('') : `
+      <div class="empty-state">
+        <div class="empty-icon">✓</div>
+        <div>
+          <strong style="font-size:13.5px">目前没有待决策事项</strong>
+          <div class="muted">出现阻塞或高风险操作时，它会先出现在这里。</div>
+        </div>
+      </div>`;
+    const logs = Array.isArray(d.autoLogs) ? d.autoLogs : [];
+    const oldLogsEl = $('autoLogsBox');
+    const logsWasOpen = oldLogsEl ? oldLogsEl.open : false;
+    if (oldLogsEl) oldLogsEl.remove();
+    if (logs.length) {
+      const box = document.createElement('details');
+      box.id = 'autoLogsBox';
+      box.open = logsWasOpen;
+      box.className = 'hand-auto-logs';
+      box.innerHTML = `<summary class="hand-auto-logs-head"><span>自动放行记录（${logs.length} 条，本地持久保存）</span><small>点击展开/收起</small></summary>` +
+        logs.slice(0, 50).map(l => `<div class="hand-auto-item"><div class="row" style="justify-content:space-between"><strong>${esc(l.title || l.id)}</strong><span class="muted">${esc(l.review?.model || '')}</span></div><div class="muted">${esc(l.review?.summary || '')}</div></div>`).join('');
+      $('pendingList').parentElement.appendChild(box);
+    }
+
+    // 最近进度报备
+    const reports = d.reports || [];
+    $('reportCount').textContent = `${reports.length} 条`;
+    $('reportList').innerHTML = reports.length ? reports.slice(0, 50).map(r => `
+      <div class="item">
+        <div class="mono muted" style="font-size:11.5px;margin-bottom:3px">${esc((r.ts || '').slice(11, 19))}${r.title ? ' · ' + esc(r.title) : ''}</div>
+        <div>${esc(r.text)}</div>
+      </div>`).join('') : '<p class="muted">暂无进度报备。</p>';
+
+    // 放行 / 拒绝历史
+    const hist = d.history || [];
+    $('historyCount').textContent = `${hist.length} 条`;
+    $('historyList').innerHTML = hist.length ? hist.slice(0, 50).map(h => `
+      <div class="item">
+        <div class="row" style="justify-content:space-between">
+          <span>
+            <span class="tag ${String(h.decision || '').includes('allow') ? 'allow' : 'deny'}">${esc(h.decision)}</span>
+            <strong style="margin-left:6px">${esc(h.tool)}</strong>
+          </span>
+          <span class="mono muted" style="font-size:11px">${esc((h.ts || '').slice(11, 19))}</span>
+        </div>
+        ${(h.command || h.path) ? `<div class="mono muted" style="margin-top:5px;word-break:break-all">${esc(h.command || h.path)}</div>` : ''}
+        ${h.reviewReason ? `<div class="muted" style="margin-top:3px">审核意见：${esc(h.reviewReason)}</div>` : ''}
+      </div>`).join('') : '<p class="muted">暂无审批记录。</p>';
+  } catch {}
+}
+
+/* ---------------- 多用户首次引导 / 2FA / 自托管交互 ---------------- */
+const AGENT_MD_GUIDE = `# Gemini Hand 自托管公网中继部署指南（请 AI Agent 执行）
+
+请帮我把当前 \`gemini-hand-open\` 项目的 \`worker/worker.mjs\` 部署为专属公网 MCP 中继，并返回最终的公网 URL：
+
+1. 进入项目根目录下的 \`worker/\` 目录，检查 \`wrangler.toml\` 配置（包含 Durable Object 绑定 \`HUB\` -> \`DeviceHub\`）。
+2. 检查本机是否安装 \`wrangler\`（\`npx wrangler --version\`）以及是否已登录 Cloudflare（\`npx wrangler whoami\`）；如未登录请引导我执行 \`npx wrangler login\`。
+3. 执行 \`npx wrangler deploy\` 完成部署，记录输出的 \`https://<worker-name>.<subdomain>.workers.dev\` 公网地址。
+4. （可选）如需开启免费 Qwen 自动审核通道，请通过 \`npx wrangler secret put QWEN_API_KEY\` 配置密钥。
+5. 将最终生成的公网 HTTPS 地址发给我，我将粘贴回本地控制台完成连接。`;
+
+const VPS_ONELINER = `git clone https://github.com/your-org/gemini-hand-open.git && cd gemini-hand-open/worker && npx wrangler login && npx wrangler deploy`;
+
+$('obAgentMd').textContent = AGENT_MD_GUIDE;
+$('obVpsCmd').textContent = VPS_ONELINER;
+
+function openOnboardModal() {
+  const isFirst = !latestConfig?.setupDone;
+  $('obRelayView').textContent = latestConfig.relayUrl || 'https://gemini.mcjf.site';
+  if ($('onboardBadge')) $('onboardBadge').textContent = isFirst ? '首次配置 · 必须完成' : '公网接入与账号切换';
+  if ($('btnCloseOnboard')) $('btnCloseOnboard').style.display = isFirst ? 'none' : 'inline-flex';
+  $('onboardModal').classList.add('open');
+}
+function closeOnboardModal() {
+  $('onboardModal').classList.remove('open');
+}
+$('btnCloseOnboard')?.addEventListener('click', closeOnboardModal);
+$('onboardModal')?.addEventListener('click', e => {
+  if (e.target === $('onboardModal') && latestConfig?.setupDone) closeOnboardModal();
+});
+
+function selectOnboardMode(mode) {
+  const isFree = mode === 'free';
+  $('choiceFree').classList.toggle('active', isFree);
+  $('choiceSelf').classList.toggle('active', !isFree);
+  $('obFreePane').style.display = isFree ? 'grid' : 'none';
+  $('obSelfPane').style.display = isFree ? 'none' : 'grid';
+}
+$('choiceFree').addEventListener('click', () => selectOnboardMode('free'));
+$('choiceSelf').addEventListener('click', () => selectOnboardMode('self'));
+
+function selectAuthTab(tab) {
+  const isReg = tab === 'reg';
+  const isRecover = tab === 'recover';
+  $('obTabReg').classList.toggle('active', isReg);
+  $('obTabLogin').classList.toggle('active', !isReg && !isRecover);
+  $('obTabRecover').classList.toggle('active', isRecover);
+  $('obRegForm').style.display = isReg ? 'grid' : 'none';
+  $('obLoginForm').style.display = (!isReg && !isRecover) ? 'grid' : 'none';
+  $('obRecoverForm').style.display = isRecover ? 'grid' : 'none';
+}
+$('obTabReg').addEventListener('click', () => selectAuthTab('reg'));
+$('obTabLogin').addEventListener('click', () => selectAuthTab('login'));
+$('obTabRecover').addEventListener('click', () => {
+  if ($('obLoginUser').value.trim()) $('obRecUser').value = $('obLoginUser').value.trim();
+  else if (latestConfig?.username) $('obRecUser').value = latestConfig.username;
+  selectAuthTab('recover');
+});
+$('btnGoRecover').addEventListener('click', () => {
+  if ($('obLoginUser').value.trim()) $('obRecUser').value = $('obLoginUser').value.trim();
+  else if (latestConfig?.username) $('obRecUser').value = latestConfig.username;
+  selectAuthTab('recover');
+});
+$('btnBackLogin').addEventListener('click', () => selectAuthTab('login'));
+document.querySelectorAll('input[name="recMethod"]').forEach(r => r.addEventListener('change', () => {
+  $('obRecCodeField').style.display = r.value === 'code' && r.checked ? 'grid' : 'none';
+}));
+
+async function gen2faInto(inputId, user) {
+  try {
+    const j = await api('/api/auth/gen-2fa?username=' + encodeURIComponent(user || 'user'));
+    $(inputId).value = j.secret;
+  } catch (e) { toast('生成 2FA 密钥失败：' + e.message); }
+}
+
+$('obWant2fa').addEventListener('change', e => {
+  $('ob2faBox').style.display = e.target.checked ? 'grid' : 'none';
+  if (e.target.checked && !$('ob2faSecret').value) {
+    gen2faInto('ob2faSecret', $('obRegUser').value.trim());
+  }
+});
+$('btnRegenOb2fa').addEventListener('click', () => gen2faInto('ob2faSecret', $('obRegUser').value.trim()));
+$('btnCopyOb2fa').addEventListener('click', () => {
+  navigator.clipboard?.writeText($('ob2faSecret').value).then(() => toast('已复制 2FA 密钥'));
+});
+
+$('btnObRegister').addEventListener('click', async () => {
+  const username = $('obRegUser').value.trim();
+  const password = $('obRegPass').value;
+  const password2 = $('obRegPass2').value;
+  if (!username) return ($('obRegMsg').textContent = '请填写用户名');
+  if (password.length < 6) return ($('obRegMsg').textContent = '密码长度至少需要 6 位');
+  if (password !== password2) return ($('obRegMsg').textContent = '两次输入的密码不一致');
+  const totpSecret = $('obWant2fa').checked ? $('ob2faSecret').value.trim() : '';
+  const totpCode = $('obWant2fa').checked ? $('ob2faCode').value.trim() : '';
+  $('obRegMsg').textContent = '正在向公网中继创建专属账号…';
+  $('btnObRegister').disabled = true;
+  try {
+    const j = await api('/api/auth/register', { username, password, totpSecret, totpCode });
+    toast(`账号 ${j.username} 创建成功，已获取专属 MCP 链接`);
+    if (Array.isArray(j.recoveryCodes) && j.recoveryCodes.length) {
+      $('obRegRecoveryCodes').value = j.recoveryCodes.join('\n');
+      $('obRegRecoveryBox').style.display = 'grid';
+      $('obRegMsg').textContent = '账号已创建，请先保存下方恢复码再关闭窗口。';
+      await refresh();
+    } else {
+      closeOnboardModal();
+      await refresh();
+    }
+  } catch (e) {
+    $('obRegMsg').textContent = '创建失败：' + e.message;
+  } finally {
+    $('btnObRegister').disabled = false;
+  }
+});
+$('btnCopyObRecovery').addEventListener('click', () => {
+  navigator.clipboard?.writeText($('obRegRecoveryCodes').value).then(() => toast('已复制 6 个恢复码'));
+});
+$('btnDoneObRecovery').addEventListener('click', () => {
+  $('obRegRecoveryBox').style.display = 'none';
+  closeOnboardModal();
+});
+$('btnObRecover').addEventListener('click', async () => {
+  const username = $('obRecUser').value.trim();
+  const method = document.querySelector('input[name="recMethod"]:checked')?.value || 'code';
+  const recoveryCode = $('obRecCode').value.trim();
+  const newPassword = $('obRecPass').value;
+  const newPassword2 = $('obRecPass2').value;
+  const reset2fa = $('obRecReset2fa').checked;
+  if (!username) return ($('obRecMsg').textContent = '请输入用户名');
+  if (method === 'code' && !recoveryCode) return ($('obRecMsg').textContent = '请输入一次性恢复码');
+  if (newPassword.length < 6) return ($('obRecMsg').textContent = '新密码至少需要 6 位');
+  if (newPassword !== newPassword2) return ($('obRecMsg').textContent = '两次输入的新密码不一致');
+  $('obRecMsg').textContent = '正在校验并重置账号…';
+  $('btnObRecover').disabled = true;
+  try {
+    const j = await api('/api/auth/recover', {
+      username,
+      recoveryCode: method === 'code' ? recoveryCode : '',
+      useLocalDevice: method === 'device',
+      newPassword,
+      reset2fa
+    });
+    toast(`账号 ${j.username} 已恢复并重新连接`);
+    $('obRecPass').value = '';
+    $('obRecPass2').value = '';
+    $('obRecCode').value = '';
+    closeOnboardModal();
+    await refresh();
+  } catch (e) {
+    $('obRecMsg').textContent = '恢复失败：' + e.message;
+  } finally {
+    $('btnObRecover').disabled = false;
+  }
+});
+
+$('btnObLogin').addEventListener('click', async () => {
+  const username = $('obLoginUser').value.trim();
+  const password = $('obLoginPass').value;
+  const totpCode = $('obLogin2fa').value.trim();
+  if (!username || !password) return ($('obLoginMsg').textContent = '请输入用户名和密码');
+  $('obLoginMsg').textContent = '正在登录验证…';
+  $('btnObLogin').disabled = true;
+  try {
+    const j = await api('/api/auth/login', { username, password, totpCode });
+    toast(`欢迎回来，${j.username}`);
+    closeOnboardModal();
+    await refresh();
+  } catch (e) {
+    $('obLoginMsg').textContent = '登录失败：' + e.message;
+  } finally {
+    $('btnObLogin').disabled = false;
+  }
+});
+
+$('btnObSelfSave').addEventListener('click', async () => {
+  const relayUrl = $('obSelfUrl').value.trim();
+  if (!relayUrl) return ($('obSelfMsg').textContent = '请先粘贴你的公网中继地址');
+  $('obSelfMsg').textContent = '正在保存并连接…';
+  try {
+    await api('/api/setup/self-host', { relayUrl });
+    toast('自托管公网链接已保存');
+    closeOnboardModal();
+    await refresh();
+  } catch (e) {
+    $('obSelfMsg').textContent = '保存失败：' + e.message;
+  }
+});
+
+$('btnCopyAgentMd').addEventListener('click', () => {
+  navigator.clipboard?.writeText(AGENT_MD_GUIDE).then(() => toast('已复制 Agent Markdown 部署指南'));
+});
+$('btnCopyVpsCmd').addEventListener('click', () => {
+  navigator.clipboard?.writeText(VPS_ONELINER).then(() => toast('已复制 VPS 部署命令'));
+});
+
+/* 设置弹窗内的账号与 2FA 管理 */
+function updateAccountSummaryUI() {
+  if (latestConfig.authMode === 'free_cloud' && latestConfig.username) {
+    $('accountSummary').textContent = `当前账号：${latestConfig.username}（${latestConfig.has2fa ? '已开启 2FA' : '未开启 2FA'}）`;
+    $('accountSub').textContent = '免费公网多用户模式 · 专属后缀已隔离';
+    $('btnBind2faOpen').style.display = latestConfig.has2fa ? 'none' : 'inline-flex';
+  } else if (latestConfig.authMode === 'self_host') {
+    $('accountSummary').textContent = '当前模式：自托管公网链接';
+    $('accountSub').textContent = latestConfig.relayUrl || '';
+    $('btnBind2faOpen').style.display = 'none';
+  } else {
+    $('accountSummary').textContent = '当前尚未绑定多用户账号';
+    $('accountSub').textContent = '点击右侧按钮可打开接入引导进行注册、登录或切换自托管';
+    $('btnBind2faOpen').style.display = 'none';
+  }
+}
+
+$('btnReopenOnboard').addEventListener('click', () => {
+  closeSettings();
+  openOnboardModal();
+});
+$('btnBind2faOpen').addEventListener('click', () => {
+  const p = $('bind2faPanel');
+  const show = p.style.display === 'none';
+  p.style.display = show ? 'grid' : 'none';
+  if (show && !$('bind2faSecret').value) gen2faInto('bind2faSecret', latestConfig.username);
+});
+$('btnCopyBind2fa').addEventListener('click', () => {
+  navigator.clipboard?.writeText($('bind2faSecret').value).then(() => toast('已复制 2FA 密钥'));
+});
+$('btnConfirmBind2fa').addEventListener('click', async () => {
+  try {
+    await api('/api/auth/2fa', {
+      username: latestConfig.username,
+      password: $('bind2faPass').value,
+      totpSecret: $('bind2faSecret').value.trim(),
+      totpCode: $('bind2faCode').value.trim()
+    });
+    toast('2FA 双重验证已成功绑定');
+    $('bind2faPanel').style.display = 'none';
+    $('bind2faPass').value = '';
+    $('bind2faCode').value = '';
+    await refresh();
+  } catch (e) { toast('绑定失败：' + e.message); }
+});
+$('btnRecoveryOpen').addEventListener('click', () => {
+  const p = $('recoveryPanel');
+  p.style.display = p.style.display === 'none' ? 'grid' : 'none';
+});
+$('btnConfirmGenRecovery').addEventListener('click', async () => {
+  if (!latestConfig?.username) return toast('请先登录多用户账号');
+  const password = $('recGenPass').value;
+  if (!password) return toast('请先输入当前密码');
+  try {
+    const j = await api('/api/auth/recovery-codes', { username: latestConfig.username, password });
+    $('recGenCodes').value = (j.recoveryCodes || []).join('\n');
+    $('recGenResult').style.display = 'grid';
+    $('recGenPass').value = '';
+    toast('已生成 6 个新恢复码，旧恢复码已作废');
+  } catch (e) { toast('生成失败：' + e.message); }
+});
+$('btnCopyRecGen').addEventListener('click', () => {
+  navigator.clipboard?.writeText($('recGenCodes').value).then(() => toast('已复制恢复码'));
+});
+
+$('btnClearLogs').addEventListener('click', async () => {
+  try {
+    const j = await api('/api/clear-logs', {});
+    toast(j?.ok ? `已清空 ${j.cleared?.history || 0} 条历史 / ${j.cleared?.autoLogs || 0} 条自动放行 / ${j.cleared?.reports || 0} 条报备` : '清空失败');
+  } catch (e) { toast('清空失败：' + e.message); }
+  refresh();
+});
+
+applyBetaUI(getLocalBeta());
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>
