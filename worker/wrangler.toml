@@ -1,0 +1,28 @@
+name = "gemini-hand-open"
+main = "worker.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = false
+
+# 域名声明必须写全：wrangler 每次 deploy 都按这里对账，没列的绑定会被删掉（踩过）
+routes = [
+  { pattern = "gemini.mcjf.site", custom_domain = true }
+]
+
+# Durable Object：每个 deviceId 独占一个 DeviceHub 实例，彻底隔离多用户设备
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "DeviceHub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DeviceHub"]
+
+[vars]
+# 留空则仅开放多租户 /u/:deviceId/* 路由
+LEGACY_AGENT_KEY = ""
+# 允许任何人使用公共中继
+PUBLIC_RELAY = "1"
+RELAY_INVITE_CODE = ""
+# 免费 Qwen 审核渠道（密钥通过 `npx wrangler secret put QWEN_API_KEY` 配置）
+QWEN_BASE_URL = "https://api.hcnsec.cn/v1"
+QWEN_MODEL = "Qwen3.8-Flash-Next"
