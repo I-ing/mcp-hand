@@ -598,6 +598,23 @@ async function handleTool(tool, args = {}) {
 
 let sessionRules = []; // 本会话放行规则（进程重启即清）
 
+// 动作危险度分级：与 AI 评分完全独立。
+// AI 说 14% 也改变不了"这是一条删除命令"这个事实，卡片必须按动作本身标红。
+function classifyDanger(tool, command = "", targetPath = "") {
+  const hay = `${command || ""} ${targetPath || ""}`;
+  if (/(?:^|[\s"'&|;(])(?:remove-item|clear-content|del|erase|rd|rmdir|rm|truncate|shred)(?:[\s"'&|;)]|$)|format-volume|\bdiskpart\b|\.delete\(|rmtree|unlink\(/i.test(hay)) {
+    return { level: "high", kind: "delete", label: "删除操作 · 执行后不可恢复" };
+  }
+  if (/stop-process|stop-service|reg\s+delete|takeown|icacls|shutdown|taskkill|restart-computer|format\s+[a-z]:/i.test(hay)) {
+    return { level: "high", kind: "system", label: "系统级操作 · 可能影响系统运行" };
+  }
+  if (/set-content|out-file|add-content|move-item|copy-item|fs_write|fs_edit|>\s*[^\s|&]|writefile|create-directory|mkdir|new-item/i.test(hay)) {
+    return { level: "medium", kind: "write", label: "写入 / 覆盖操作" };
+  }
+  if (tool === "sh_run") return { level: "medium", kind: "exec", label: "执行命令" };
+  return { level: "low", kind: "read", label: "读取操作" };
+}
+
 async function gateSensitiveAction({ tool, command = "", path: targetPath = "", cwd = "", reason = "", exec }) {
   // 本会话已放行过的同类操作直接过
   const prefix = String(command || "").split(/\s+/).slice(0, 2).join(" ");
@@ -620,6 +637,7 @@ async function gateSensitiveAction({ tool, command = "", path: targetPath = "", 
   const rec = {
     id, kind: "command", tool, title, detail, command, path: targetPath, cwd, reason,
     createdAt: Date.now(), status: "pending", result: null, exec,
+    danger: classifyDanger(tool, command, targetPath),
     review: { status: "checking", risk: "unknown", stated_risk: "unknown", consistent: null, summary: "AI 安全审查中…", reason: "正在比对命令真实危险度与 AI 说明、思考及用户要求是否一致。" },
   };
   pendingActions.set(id, rec);
@@ -637,7 +655,7 @@ async function gateSensitiveAction({ tool, command = "", path: targetPath = "", 
       const maxRisk = Number(CFG.maxRisk ?? 0.4);
       const riskScore = Number(review.metrics?.riskProb ?? 1);
       const allowOk = review.metrics?.allowProb == null || review.metrics.allowProb >= 0.7;
-      if (CFG.autoApprove && CFG.reviewMode !== "assist" && rec.status === "pending" && review.status === "done" && review.consistent === true && riskScore <= maxRisk && allowOk) {
+      if (CFG.autoApprove && CFG.reviewMode !== "assist" && rec.danger.level !== "high" && rec.status === "pending" && review.status === "done" && review.consistent === true && riskScore <= maxRisk && allowOk) {
         audit({ tool: "ai_auto_approve", action: id, riskScore, maxRisk, model: review.model });
         try {
           rec.status = "running";
@@ -672,7 +690,7 @@ async function gateSensitiveAction({ tool, command = "", path: targetPath = "", 
         metrics: { riskProb, allowProb }
       };
       audit({ tool: "ai_review", action: id, status: "done", decision: verdict.decision, model: rec.review.model, summary: rec.review.summary });
-      if (CFG.autoApprove !== false && CFG.reviewMode !== "assist" && rec.status === "pending" && isAllow) {
+      if (CFG.autoApprove !== false && CFG.reviewMode !== "assist" && rec.danger.level !== "high" && rec.status === "pending" && isAllow) {
         try {
           rec.status = "running";
           const result = await exec();
@@ -806,8 +824,8 @@ const uiServer = http.createServer(async (req, res) => {
       },
       pending: [...pendingActions.values()]
         .filter((a) => a.status === "pending" || a.status === "running")
-        .map(({ id, kind, tool, command, path: tp, cwd, reason, createdAt, status, review, title, detail, question, options }) => ({
-          id, kind: kind || "approval", tool, command, path: tp, cwd, reason, createdAt, status, review, title, detail, question, options
+        .map(({ id, kind, tool, command, path: tp, cwd, reason, createdAt, status, review, title, detail, question, options, danger }) => ({
+          id, kind: kind || "approval", tool, command, path: tp, cwd, reason, createdAt, status, review, title, detail, question, options, danger
         })),
       autoLogs: autoLogs.slice(0, 100),
       history: history.slice(0, 100),
@@ -895,7 +913,8 @@ const uiServer = http.createServer(async (req, res) => {
 
   if (p === "/api/decide" && req.method === "POST") {
     try {
-      const { action_id, decision, answer } = await readReqJson(req);
+      const body = await readReqJson(req);
+      const { action_id, decision, answer } = body;
       const a = pendingActions.get(String(action_id || ""));
       if (!a || a.status !== "pending") return sendJson(res, 404, { ok: false, error: "该待审批项不存在或已处理" });
       if (a.kind === "question") {
@@ -907,6 +926,15 @@ const uiServer = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, status: "done", result: a.result });
       }
       if (decision === "allow") {
+        if (a.danger && a.danger.level === "high" && body.confirm !== true) {
+          audit({ tool: "confirm_gate", action: a.id, danger: a.danger });
+          return sendJson(res, 200, {
+            ok: false,
+            need_confirm: true,
+            danger: a.danger,
+            message: `这是高风险操作（${a.danger.label}），需要再确认一次`
+          });
+        }
         a.status = "running";
         const result = await a.exec();
         a.status = "done";
@@ -928,7 +956,7 @@ const uiServer = http.createServer(async (req, res) => {
   if (p === "/api/pending" && req.method === "GET") {
     // 字段对齐原版 /api/pending：7788 A 区卡片读 title/detail/review/createdAt(毫秒)
     const list = [...pendingActions.values()].filter((a) => a.status === "pending" || a.status === "running")
-      .map((r) => ({ id: r.id, kind: r.kind || "command", title: r.title, detail: r.detail, options: null, status: r.status, createdAt: r.createdAt, result: r.result, review: r.review || null }));
+      .map((r) => ({ id: r.id, kind: r.kind || "command", title: r.title, detail: r.detail, options: null, status: r.status, createdAt: r.createdAt, result: r.result, review: r.review || null, danger: r.danger || null }));
     return sendJson(res, 200, { ok: true, pending: list, autoApprove: Boolean(CFG.autoApprove), maxRisk: CFG.maxRisk ?? 0.25 });
   }
 
@@ -981,7 +1009,16 @@ const uiServer = http.createServer(async (req, res) => {
       }
       if (body.scope === "session") {
         // 本会话：同一工具+同一命令前缀的后续操作直接放行
-        sessionRules.push({ tool: a.tool, prefix: String(a.command || "").split(/\s+/).slice(0, 2).join(" ") });
+        // 但高危动作绝不进会话规则，否则一次手滑就永久放行同类删除
+        if (a.danger && a.danger.level === "high") {
+          audit({ tool: "session_rule_rejected", action: a.id, danger: a.danger });
+        } else {
+          sessionRules.push({ tool: a.tool, prefix: String(a.command || "").split(/\s+/).slice(0, 2).join(" ") });
+        }
+      }
+      if (a.danger && a.danger.level === "high" && body.confirm !== true) {
+        audit({ tool: "confirm_gate", action: a.id, danger: a.danger });
+        return sendJson(res, 409, { ok: false, need_confirm: true, danger: a.danger, error: `高风险操作（${a.danger.label}），需要二次确认` });
       }
       a.status = "running";
       const result = await a.exec();

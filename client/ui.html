@@ -850,6 +850,76 @@
 .hand-allow:hover { background: linear-gradient(135deg, #5f5ff0, #4a42c8); box-shadow: 0 8px 20px rgba(91, 82, 214, .3); }
 .hand-deny { border: 1px solid var(--line); background: #fff; color: var(--muted); }
 .hand-deny:hover { border-color: #e6c4c4; background: #fdf3f3; color: #c04a4a; }
+
+/* 高危操作：卡片整体标红，不随 AI 评分变蓝 */
+.hand-row.is-danger {
+  background: #fff6f6 !important;
+  border: 2px solid #ef4444 !important;
+  box-shadow: 0 0 0 5px rgba(239, 68, 68, .10), 0 10px 28px rgba(239, 68, 68, .10) !important;
+}
+.danger-banner {
+  margin-top: 9px; padding: 8px 12px; border-radius: 9px;
+  background: #fee2e2; border: 1px solid #fca5a5; color: #b91c1c;
+  font-size: 12.5px; font-weight: 700; letter-spacing: .3px;
+  display: flex; align-items: center; gap: 8px;
+}
+.danger-banner .dot {
+  width: 8px; height: 8px; border-radius: 50%; background: #ef4444;
+  box-shadow: 0 0 0 4px rgba(239, 68, 68, .22);
+  animation: dangerPulse 1.3s ease-in-out infinite;
+}
+@keyframes dangerPulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+.hand-allow.is-danger {
+  background: linear-gradient(135deg, #ef4444, #b91c1c);
+  border-color: #b91c1c;
+  box-shadow: 0 6px 18px rgba(239, 68, 68, .32);
+}
+.hand-allow.is-danger:hover { background: linear-gradient(135deg, #dc2626, #991b1b); }
+
+/* 二次确认遮罩 */
+#dangerMask {
+  position: fixed; inset: 0; z-index: 9999;
+  background: rgba(10, 12, 18, .62); backdrop-filter: blur(3px);
+  display: flex; align-items: center; justify-content: center;
+  animation: maskIn .14s ease;
+}
+@keyframes maskIn { from { opacity: 0 } to { opacity: 1 } }
+#dangerMask .sheet {
+  width: 640px; max-width: calc(100vw - 48px);
+  background: #fff; border-radius: 18px; overflow: hidden;
+  border: 1px solid #f3c7c7;
+  box-shadow: 0 40px 100px rgba(0, 0, 0, .38);
+  font-family: inherit;
+}
+#dangerMask .sheet-head {
+  padding: 22px 26px 16px; border-bottom: 1px solid #f7e3e3;
+  background: linear-gradient(180deg, #fff5f5, #fff);
+}
+#dangerMask .sheet-head b { font-size: 17px; color: #b91c1c; letter-spacing: .2px; }
+#dangerMask .sheet-head p { margin: 8px 0 0; font-size: 12.5px; color: #8a6b6b; line-height: 1.6; }
+#dangerMask .cmd {
+  margin: 16px 26px 0; padding: 12px 14px; border-radius: 10px;
+  background: #0d1117; color: #ffb3b3;
+  font-family: ui-monospace, Consolas, monospace; font-size: 12.5px;
+  line-height: 1.65; max-height: 132px; overflow: auto; white-space: pre-wrap; word-break: break-all;
+}
+#dangerMask .warn {
+  margin: 14px 26px 0; font-size: 12.5px; color: #b91c1c; font-weight: 600;
+}
+#dangerMask .sheet-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 20px 26px 22px; }
+#dangerMask .sheet-foot button {
+  min-height: 38px; padding: 0 20px; border-radius: 999px;
+  font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+  transition: transform .12s ease, box-shadow .16s ease;
+}
+#dangerMask .sheet-foot button:active { transform: scale(.97); }
+#dangerMask .cancel { border: 1px solid #e6e8ee; background: #fff; color: #5b6472; }
+#dangerMask .confirm {
+  border: 1px solid #b91c1c;
+  background: linear-gradient(135deg, #ef4444, #b91c1c);
+  color: #fff; box-shadow: 0 8px 20px rgba(239, 68, 68, .3);
+}
+#dangerMask .confirm:disabled { opacity: .55; cursor: default; box-shadow: none; }
 .hand-auto-logs {
   margin-top: 12px; padding: 10px 14px; border-radius: 12px;
   border: 1px solid #d7e6dc; background: rgba(238, 246, 241, .65);
@@ -1919,6 +1989,34 @@ $('btnTestReview').addEventListener('click', async () => {
   }
 });
 
+/* 高危操作二次确认：不允许"点一下允许就删" */
+function confirmDanger(label, cmdText) {
+  return new Promise(resolve => {
+    const mask = document.createElement('div');
+    mask.id = 'dangerMask';
+    mask.innerHTML = `
+      <div class="sheet">
+        <div class="sheet-head">
+          <b>⚠ 再确认一次：这一步执行后不可撤销</b>
+          <p>${esc(label)}。别只看评分颜色，先看清楚下面是 AI 要执行的确切命令。</p>
+        </div>
+        ${cmdText ? `<div class="cmd">${esc(cmdText)}</div>` : ''}
+        <div class="warn">快照和回收站只是兜底，不是撤销键。确认这是你自己要它做的事，再点右边。</div>
+        <div class="sheet-foot">
+          <button class="cancel">取消，不执行</button>
+          <button class="confirm">确认执行</button>
+        </div>
+      </div>`;
+    document.body.appendChild(mask);
+    const done = (v) => { mask.remove(); resolve(v); };
+    mask.querySelector('.cancel').onclick = () => done(false);
+    mask.querySelector('.confirm').onclick = () => done(true);
+    mask.addEventListener('click', ev => { if (ev.target === mask) done(false); });
+    const onEsc = ev => { if (ev.key === 'Escape') { document.removeEventListener('keydown', onEsc); done(false); } };
+    document.addEventListener('keydown', onEsc);
+  });
+}
+
 /* 审批操作 & A 区提问卡回复 */
 $('pendingList').addEventListener('click', async e => {
   const ansBtn = e.target.closest('[data-answer]');
@@ -1938,10 +2036,29 @@ $('pendingList').addEventListener('click', async e => {
   }
   const b = e.target.closest('[data-decide]');
   if (!b) return;
+  const isAllow = b.dataset.decide === 'allow';
+  const dangerHigh = b.dataset.danger === 'high';
+  if (isAllow && dangerHigh) {
+    const row = b.closest('.hand-row');
+    const cmdText = row?.querySelector('pre')?.textContent || '';
+    const bannerText = row?.querySelector('.danger-banner')?.textContent?.replace(/^.*?高风险\s*·\s*/, '') || '执行后不可恢复';
+    const ok = await confirmDanger(bannerText, cmdText);
+    if (!ok) { toast('已取消，未执行任何操作'); return; }
+  }
   b.disabled = true;
   try {
-    await api('/api/decide', { action_id: b.dataset.aid, decision: b.dataset.decide });
-    toast(b.dataset.decide === 'allow' ? '已放行并执行' : '已拒绝该操作');
+    const res = await api('/api/decide', {
+      action_id: b.dataset.aid,
+      decision: b.dataset.decide,
+      confirm: isAllow && dangerHigh ? true : undefined
+    });
+    if (res && res.need_confirm) {
+      toast('后端要求二次确认，请重新点一次');
+      b.disabled = false;
+      refresh();
+      return;
+    }
+    toast(isAllow ? '已放行并执行' : '已拒绝该操作');
     refresh();
   } catch (err) { toast(err.message); b.disabled = false; }
 });
@@ -2028,17 +2145,20 @@ async function refresh() {
               ${ap !== null ? `<span class="hand-metric ${ap >= 70 ? 'is-good' : 'is-mid'}">放行 ${ap}%</span>` : ''}
             </div>${rv.summary ? `<div class="hand-review-note">${esc(rv.summary)}</div>` : ''}`
           : rv.summary ? `<div class="hand-review-note">${esc(rv.summary)}</div>` : '';
+      const dg = a.danger || {};
+      const isHigh = dg.level === 'high';
       return `
-      <div class="item hand-row">
+      <div class="item hand-row${isHigh ? ' is-danger' : ''}">
         <div class="row" style="justify-content:space-between">
           <strong>${esc(a.title || `${a.tool} · ${a.reason}`)}</strong>
           <span class="mono muted">${esc(a.id)}</span>
         </div>
+        ${isHigh ? `<div class="danger-banner"><span class="dot"></span>高风险 · ${esc(dg.label || '执行后不可恢复')}</div>` : ''}
         ${a.command ? `<pre>${esc(a.command)}</pre>` : ''}
         ${a.path ? `<div class="mono" style="margin-top:6px">${esc(a.path)}</div>` : ''}
         ${reviewBlock}
         <div class="row" style="margin-top:10px;gap:8px">
-          <button class="hand-btn hand-allow" data-decide="allow" data-aid="${esc(a.id)}">允许执行</button>
+          <button class="hand-btn hand-allow${isHigh ? ' is-danger' : ''}" data-decide="allow" data-aid="${esc(a.id)}" data-danger="${isHigh ? 'high' : ''}">${isHigh ? '允许执行（还要确认一次）' : '允许执行'}</button>
           <button class="hand-btn hand-deny" data-decide="deny" data-aid="${esc(a.id)}">拒绝</button>
         </div>
       </div>`;
