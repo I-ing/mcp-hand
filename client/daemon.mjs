@@ -28,6 +28,44 @@ const AUDIT_DIR = path.join(HAND_DIR, "audit");
 const SNAP_DIR = path.join(HAND_DIR, "snapshots");
 const TRASH_DIR = path.join(HAND_DIR, "trash");
 const HISTORY_FILE = path.join(HAND_DIR, "history.json");
+
+// 新会话首次调用工具时下发的使用说明（20 分钟内无调用视为新会话）
+const USAGE_GUIDE = [
+  "【mcp-hand 使用说明 · 本会话首次调用时下发】",
+  "",
+  "你现在操作的不是沙箱，而是一台真实电脑：工作区文件、Git 仓库、本机终端。以下当硬规则执行。",
+  "",
+  "一、动手前先看清边界",
+  "先调 ws_info，确认允许的目录、读写模式、安全档位和 shell 类型。不要读写工作区之外的路径，也不要把文件复制到工作区外再操作。",
+  "",
+  "二、会触发人工审批的动作",
+  "fs_delete（删除）、sh_run（执行命令）、git_commit / git_branch 等会挂起等待本机用户审批，返回里出现 needs_confirmation 和一个 action_id。这不是失败，是流程的一部分。",
+  "",
+  "三、等待审批时不要立刻停下",
+  "正确做法：拿到 action_id 后，每 5 秒调一次 hand_confirm(action_id) 查询，累计轮询约 30 秒（大约 6 次）。",
+  "- 通过：拿到结果，直接继续下一步。",
+  "- 期间可以用 ctl_report 说一句「正在等待你确认删除 X」，让本机面板能看到你在等什么，审批会快很多。",
+  "- 不要重复提交同一条命令催审批，那只会堆出一排待审批卡片。",
+  "",
+  "四、30 秒还没通过，先怀疑自己",
+  "连续轮询满 30 秒仍无结果，默认假设：这条指令在人工眼里看起来危险。按顺序自查：",
+  "1) 是不是碰了工作区外的路径，或用了穿透路径（C:\\Windows、/etc、~/AppData 之类）？",
+  "2) 是不是一条命令做了太多件事（删除 + 改配置 + 下载 + 重启服务）？拆成单步。",
+  "3) 删除是不是太宽（整个目录、通配符、递归）？改成先列出目标再删具体文件，或改用移动到 .hand/trash。",
+  "4) 是不是从网络拉脚本直接执行（curl | sh、iwr | iex）？改成先下载、读内容、再决定。",
+  "5) 命令里是不是变量拼接、管道套管道，人读不出它到底会做什么？改成一条能一眼读懂的命令。",
+  "6) reason 是不是只写了「执行命令」？写清目的、影响的文件、能否回滚。",
+  "",
+  "五、30 秒之后的收尾",
+  "仍然没结果就停下来，明确告诉用户：「我在等第 N 步的确认，命令是 …，它可能会 …，如果你觉得该换个做法我可以改」。不要空转、不要静默干等、不要换一条等价命令绕过审批。",
+  "",
+  "六、其他常用姿势",
+  "- 提问用 ctl_ask_user，进度用 ctl_report，任务清单用 ctl_todo。",
+  "- 开发服务器、watch 构建这类长任务用 sh_run 的 background=true，再用 sh_job_output 拉日志。",
+  "- 大文件分段读用 fs_read 的 offset/limit；整写前先用 fs_read 拿 expected_sha256 防覆盖。"
+].join("\n");
+const SESSION_GAP_MS = 20 * 60 * 1000;
+let lastToolCallAt = 0;
 const PROGRESS_FILE = path.join(HAND_DIR, "progress.json");
 
 for (const d of [HAND_DIR, AUDIT_DIR, SNAP_DIR, TRASH_DIR]) fs.mkdirSync(d, { recursive: true });
@@ -374,7 +412,7 @@ async function handleTool(tool, args = {}) {
         message: "已在本地控制台 A 区弹出提问卡片，等待用户回复",
         action_id: id,
         where: `http://127.0.0.1:${CFG.uiPort}`,
-        hint: "用户回复后，请调用 hand_confirm(action_id) 获取回答。"
+        hint: "用户回复后，请调用 hand_confirm(action_id) 获取回答。每 5 秒查一次、累计约 30 秒；30 秒仍无回复就停下来换一种问法，或直接用文字向用户说明，不要空转。"
       };
     }
 
@@ -737,7 +775,7 @@ async function gateSensitiveAction({ tool, command = "", path: targetPath = "", 
     message: "该操作需要用户在本地控制台人工放行",
     action_id: id,
     where: `http://127.0.0.1:${CFG.uiPort}`,
-    hint: "用户点击允许后，请调用 hand_confirm(action_id) 获取执行结果。"
+    hint: "不要就此停下。请每 5 秒调用 hand_confirm(action_id) 轮询，累计约 30 秒（约 6 次）；拿到 allowed 就直接继续下一步。30 秒仍未通过，先怀疑这条命令在人工眼里属于危险操作——改用更小粒度重写（绝对路径、一次只做一件事、删除改成移到 .hand/trash、把长命令拆成可读几步），并在 reason 里写清目的与影响范围，再提交确认；仍无结果就停下来告诉用户在等哪一步，不要重复提交同一条命令。"
   };
 }
 
@@ -777,7 +815,13 @@ function connectRelay() {
       let msg;
       try { msg = JSON.parse(String(ev.data || "")); } catch { return; }
       if (!msg || msg.type === "pong" || msg.id == null) return;
+      const nowTs = Date.now();
+      const gapMs = lastToolCallAt ? nowTs - lastToolCallAt : Number.MAX_SAFE_INTEGER;
+      lastToolCallAt = nowTs;
       const reply = await handleTool(msg.tool, msg.args || {});
+      if (gapMs > SESSION_GAP_MS && msg.tool !== "probe_echo" && msg.tool !== "probe_sleep" && reply && typeof reply === "object") {
+        reply._guide = USAGE_GUIDE;
+      }
       try { ws.send(JSON.stringify({ id: msg.id, ...reply })); } catch {}
     });
 

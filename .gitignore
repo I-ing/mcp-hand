@@ -16,3 +16,9 @@ Thumbs.db
 
 .runtime/
 .hand/
+
+# 部署凭据与旧版目录（含 token / agentKey，绝对不要提交）
+_cfenv.cjs
+deploy.cjs
+_legacy/
+用户个人信息严禁删除（新插件测试）

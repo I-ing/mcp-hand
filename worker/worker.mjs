@@ -16,7 +16,7 @@
 const VERSION = "1.0.0";
 const PROTOCOL = "2025-11-25";
 const SERVER_NAME = "gemini-hand-open";
-const INSTRUCTIONS = "gemini-hand-open 提供本机工作区文件、Git 与受控终端能力。首次操作前请先调用 ws_info 查看允许的工作区路径与安全策略；遇到 needs_confirmation 时通过 hand_confirm 获取审批结果。";
+const INSTRUCTIONS = "gemini-hand-open 提供本机工作区文件、Git 与受控终端能力。首次操作前请先调用 ws_info 查看允许的工作区路径与安全策略；遇到 needs_confirmation 时不要在第一次返回时就停下来，应每 5 秒调用 hand_confirm(action_id) 轮询，累计约 30 秒；30 秒仍未通过就怀疑这条指令在人工看来属于危险操作，改用更小粒度、意图更清晰的写法（绝对路径、一次一件事、删除走回收站、拆步骤），并在 reason 里写清影响范围；仍无结果再停下来向用户说明在等哪一步，不要空转、不要换命令绕过审批。";
 
 const TOOLS = [
   { name: "probe_echo", description: "原样返回 msg，链路连通性探针。", inputSchema: { type: "object", properties: { msg: { type: "string" } }, required: ["msg"] } },
@@ -197,7 +197,12 @@ async function handleMcpForHub(request, stub, mcpToken) {
         body: JSON.stringify({ tool: name, args })
       });
       const reply = await callRes.json().catch(() => ({ ok: false, error: "hub_bad_json" }));
-      return { jsonrpc: "2.0", id, result: toMcpContent(reply) };
+      const mcpOut = toMcpContent(reply);
+      // daemon 判定为新会话首个调用时，会带 _guide；这里置顶成独立文本块，确保 AI 一定先读到
+      if (reply && typeof reply._guide === "string" && reply._guide.trim()) {
+        mcpOut.content = [{ type: "text", text: reply._guide }, ...(mcpOut.content || [])];
+      }
+      return { jsonrpc: "2.0", id, result: mcpOut };
     }
     if (method && method.startsWith("notifications/")) return null;
     if (isNotif) return null;

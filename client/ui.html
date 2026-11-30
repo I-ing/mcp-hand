@@ -1318,6 +1318,35 @@
           <button class="btn" id="btnTestReview">测试连通性</button>
         </div>
         <div id="revTestMsg" class="muted"></div>
+
+        <!-- 审批提醒 -->
+        <div class="item" style="background:var(--soft);margin-top:14px">
+          <div class="row" style="justify-content:space-between">
+            <div>
+              <strong>桌面系统通知</strong>
+              <div class="muted" id="desktopNotifyHint">待审批时弹系统通知，点通知直接跳回面板并高亮那一条</div>
+            </div>
+            <label class="switch green">
+              <input type="checkbox" id="swDesktopNotify">
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="item" style="background:var(--soft);margin-top:10px">
+          <div class="row" style="justify-content:space-between">
+            <div>
+              <strong>页面内提醒（提示音 + 标题闪烁）</strong>
+              <div class="muted">浏览器给不了系统通知时用这个：响两声，标签页标题闪成「⚠ 有待审批」</div>
+            </div>
+            <label class="switch green">
+              <input type="checkbox" id="swInPageAlert">
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div id="notifySettingsMsg" class="muted" style="margin-top:8px"></div>
       </div>
 
       <!-- 分类 4：Beta / Net 模式 -->
@@ -1563,12 +1592,12 @@ let initialized = false;
 let latestReviewCfg = {};
 let latestConfig = {};
 
-function toast(msg) {
+function toast(msg, ms) {
   const t = $('toast');
   t.textContent = msg;
   t.classList.add('on');
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => t.classList.remove('on'), 2400);
+  toast._t = setTimeout(() => t.classList.remove('on'), ms || 2400);
 }
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -1776,6 +1805,7 @@ function loadSettingsFormFromConfig() {
 
 function openSettings(tab = 'conn') {
   loadSettingsFormFromConfig();
+  if (typeof syncNotifySettingsUI === 'function') syncNotifySettingsUI();
   $('settingsModal').classList.add('open');
   switchTab(tab);
 }
@@ -2076,37 +2106,182 @@ $('pendingList').addEventListener('click', async e => {
   } catch (err) { toast(err.message); b.disabled = false; }
 });
 
-/* ===== 桌面系统通知 ===== */
+/* ===== 提醒：系统通知 + 页面内兜底（提示音 / 标题闪烁） ===== */
 const notifiedIds = new Set();
+let inPageAlert = localStorage.getItem('mcphand_inpage_alert') === '1';
+let notifyDismissed = localStorage.getItem('mcphand_notify_dismissed') === '1';
+let desktopNotifyOn = localStorage.getItem('mcphand_desktop_notify') !== '0';
+let audioCtx = null;
+let titleTimer = null;
+const TITLE_BASE = 'Gemini Hand · 本地面板中心';
 
 function notifySupported() { return typeof window !== 'undefined' && 'Notification' in window; }
 
-function syncNotifyBar() {
-  const bar = document.getElementById('notifyBar');
-  if (!bar) return;
-  if (!notifySupported() || Notification.permission === 'granted') { bar.classList.add('hide'); return; }
-  if (Notification.permission === 'denied') {
-    bar.classList.remove('hide');
-    bar.querySelector('span').textContent = '系统通知已被浏览器拒绝，请在地址栏左侧的站点设置里允许通知。';
-    const b = document.getElementById('btnEnableNotify');
-    if (b) b.style.display = 'none';
-    return;
-  }
-  bar.classList.remove('hide');
+function beep() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audioCtx = audioCtx || new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const t0 = audioCtx.currentTime;
+    [0, 0.18].forEach((offset, i) => {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = 'sine';
+      o.frequency.value = i === 0 ? 880 : 1180;
+      g.gain.setValueAtTime(0.0001, t0 + offset);
+      g.gain.exponentialRampToValueAtTime(0.16, t0 + offset + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + offset + 0.16);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(t0 + offset); o.stop(t0 + offset + 0.18);
+    });
+  } catch (e) {}
 }
 
-async function requestNotifyPermission() {
-  if (!notifySupported()) { toast('当前浏览器不支持桌面通知'); return; }
-  try {
-    const p = await Notification.requestPermission();
-    syncNotifyBar();
-    if (p === 'granted') {
-      toast('已开启桌面通知');
-      new Notification('mcp-hand', { body: '通知已开启，有待审批操作时我会提醒你。', tag: 'mcphand-hello' });
-    } else if (p === 'denied') {
-      toast('你拒绝了通知权限');
+function flashTitle(times) {
+  clearInterval(titleTimer);
+  let i = 0;
+  const n = (times || 3) * 2;
+  titleTimer = setInterval(() => {
+    document.title = (i % 2 === 0) ? '⚠ 有待审批 · ' + TITLE_BASE : TITLE_BASE;
+    if (++i >= n) { clearInterval(titleTimer); document.title = TITLE_BASE; }
+  }, 700);
+}
+
+let notifyPending = false;
+let notifyPollTimer = null;
+let notifyPollDeadline = 0;
+
+function stopNotifyPoll() {
+  if (notifyPollTimer) { clearInterval(notifyPollTimer); notifyPollTimer = null; }
+}
+
+function onNotifyGranted() {
+  notifyPending = false;
+  stopNotifyPoll();
+  desktopNotifyOn = true;
+  notifyDismissed = false;
+  localStorage.setItem('mcphand_desktop_notify', '1');
+  localStorage.removeItem('mcphand_notify_dismissed');
+  alertBarText();
+  syncNotifySettingsUI();
+  toast('桌面通知已开启');
+  try { new Notification('mcp-hand', { body: '通知已开启，有待审批操作时我会提醒你。', tag: 'mcphand-hello' }); } catch (e) {}
+}
+
+function startNotifyPoll() {
+  stopNotifyPoll();
+  notifyPending = true;
+  notifyPollDeadline = Date.now() + 120000;
+  notifyPollTimer = setInterval(() => {
+    if (typeof Notification === 'undefined') { stopNotifyPoll(); notifyPending = false; alertBarText(); return; }
+    if (Notification.permission === 'granted') { onNotifyGranted(); return; }
+    if (Notification.permission === 'denied') {
+      stopNotifyPoll(); notifyPending = false; alertBarText(); syncNotifySettingsUI();
+      toast('浏览器把它设成了阻止，需要手动改回来');
+      return;
     }
-  } catch (e) { toast('开启通知失败：' + e.message); }
+    if (Date.now() > notifyPollDeadline) { stopNotifyPoll(); notifyPending = false; alertBarText(); }
+  }, 1200);
+}
+
+function alertBarText() {
+  const bar = document.getElementById('notifyBar');
+  const btn = document.getElementById('btnEnableNotify');
+  if (!bar || !btn) return;
+  const span = bar.querySelector('span');
+  const granted = notifySupported() && Notification.permission === 'granted';
+
+  if (notifyDismissed) { bar.classList.add('hide'); return; }
+
+  bar.classList.remove('hide');
+  btn.style.display = '';
+  btn.dataset.action = 'enable';
+
+  if (granted) {
+    span.textContent = '桌面通知已开启：AI 审核不通过、或有操作等你审批时弹系统通知，点通知直接跳回这里并高亮那一条。';
+    btn.textContent = '知道了，关闭提示';
+    btn.dataset.action = 'dismiss';
+    return;
+  }
+  if (notifyPending) {
+    span.textContent = '正在等你授权：点地址栏左侧、域名前面的铃铛图标（被划掉的那个），选「允许接收通知」。开好后这里会自动变成已开启。';
+    btn.textContent = '我已打开，检查一下';
+    btn.dataset.action = 'recheck';
+    return;
+  }
+  if (inPageAlert) {
+    span.textContent = '页面内提醒已开启：待审批时响提示音 + 闪烁标签页标题（浏览器给不了系统通知时用这个）。';
+    btn.textContent = '知道了，关闭提示';
+    btn.dataset.action = 'dismiss';
+    return;
+  }
+  if (notifySupported() && Notification.permission === 'denied') {
+    span.textContent = '系统通知已被浏览器阻止。点地址栏左侧的信息图标 → 通知 → 改成「允许」，改完这里会自动识别。';
+    btn.textContent = '我去改，改完检查';
+    btn.dataset.action = 'recheck';
+    return;
+  }
+  if (!notifySupported()) {
+    span.textContent = '当前浏览器不支持系统通知。可以开启页面内提醒：待审批时响一声并闪烁标签页标题。';
+    btn.textContent = '开启页面内提醒';
+    return;
+  }
+  span.textContent = '开启桌面通知：AI 审核不通过、或有操作等你审批时，系统弹窗提醒，点一下直接跳回来。';
+  btn.textContent = '开启通知';
+}
+
+function syncNotifyBar() { alertBarText(); }
+
+async function onNotifyBtnClick() {
+  const btn = document.getElementById('btnEnableNotify');
+  const action = btn ? btn.dataset.action : '';
+  if (action === 'dismiss') {
+    notifyDismissed = true;
+    localStorage.setItem('mcphand_notify_dismissed', '1');
+    alertBarText();
+    toast('已收起这条提示，提醒照常生效');
+    return;
+  }
+  if (action === 'recheck') {
+    beep();
+    if (notifySupported() && Notification.permission === 'granted') { onNotifyGranted(); return; }
+    if (notifySupported() && Notification.permission === 'default') {
+      try { await Notification.requestPermission(); } catch (e) {}
+      if (Notification.permission === 'granted') { onNotifyGranted(); return; }
+    }
+    startNotifyPoll();
+    alertBarText();
+    toast('还没拿到权限，请确认是在地址栏左侧的站点信息里把通知改成了允许');
+    return;
+  }
+  if (action === 'denied-help') {
+    toast('点地址栏左侧的信息图标 → 通知 → 允许');
+    return;
+  }
+
+  beep();
+  if (!notifySupported()) { toast('这个浏览器没有通知接口'); return; }
+
+  let perm = Notification.permission;
+  if (perm === 'granted') { onNotifyGranted(); return; }
+
+  if (perm === 'default') {
+    const t0 = Date.now();
+    try { perm = await Notification.requestPermission(); } catch (e) { perm = Notification.permission; }
+    const fast = (Date.now() - t0) < 400;
+    if (perm === 'granted') { onNotifyGranted(); return; }
+    if (perm === 'default' && fast) {
+      // Edge/Chrome 静默拦截：不弹框，直接回 default，只在地址栏留一个被划掉的铃铛
+      startNotifyPoll();
+      alertBarText();
+      toast('浏览器静默拦下了：点地址栏左侧、域名前面的铃铛图标 → 允许接收通知', 5200);
+      return;
+    }
+  }
+  startNotifyPoll();
+  alertBarText();
+  toast('己发起申请，但没收到授权。点地址栏左侧域名前面的铃铛图标，选「允许接收通知」', 5200);
 }
 
 function focusPending() {
@@ -2122,23 +2297,116 @@ function maybeNotifyPending(list) {
   if (!Array.isArray(list)) return;
   const alive = new Set(list.map(a => a && a.id).filter(Boolean));
   for (const id of Array.from(notifiedIds)) if (!alive.has(id)) notifiedIds.delete(id);
-  if (!notifySupported() || Notification.permission !== 'granted') return;
-  list.forEach(a => {
-    if (!a || !a.id || notifiedIds.has(a.id)) return;
+
+  const fresh = list.filter(a => a && a.id && !notifiedIds.has(a.id));
+  if (!fresh.length) return;
+
+  const canSystem = notifySupported() && Notification.permission === 'granted' && desktopNotifyOn;
+  if (!canSystem && !inPageAlert) return;
+
+  fresh.forEach(a => {
     notifiedIds.add(a.id);
+    if (!canSystem) return;
     const isQ = a.kind === 'question';
     const rv = a.review || {};
     let title = isQ ? 'mcp-hand · AI 有个问题等你答' : 'mcp-hand · 有操作等你审批';
     if (!isQ && rv.status === 'error') title = 'mcp-hand · AI 审核没通过，需要你决定';
     else if (!isQ && rv.status === 'done' && rv.risk === 'high') title = 'mcp-hand · AI 判定高风险，需要你决定';
-    let body = isQ ? (a.question || a.reason || '') : (a.command || a.reason || '');
-    const n = new Notification(title, { body: String(body).slice(0, 140), tag: 'mcphand-' + a.id });
-    n.onclick = () => { focusPending(); try { n.close(); } catch (e) {} };
+    const body = isQ ? (a.question || a.reason || '') : (a.command || a.reason || '');
+    try {
+      const n = new Notification(title, { body: String(body).slice(0, 140), tag: 'mcphand-' + a.id });
+      n.onclick = () => { focusPending(); try { n.close(); } catch (e) {} };
+    } catch (e) {}
   });
+
+  if (!canSystem) { beep(); flashTitle(3); }
 }
 
 const notifyBtn = document.getElementById('btnEnableNotify');
-if (notifyBtn) notifyBtn.addEventListener('click', requestNotifyPermission);
+if (notifyBtn) notifyBtn.addEventListener('click', onNotifyBtnClick);
+
+/* 设置里的通知开关 */
+function systemNotifyStatus() {
+  if (typeof window === 'undefined' || !('Notification' in window)) return { ok: false, reason: '当前浏览器不提供通知接口' };
+  if (!window.isSecureContext) return { ok: false, reason: '当前页面不是安全上下文（需 https 或 127.0.0.1）' };
+  if (Notification.permission === 'denied') return { ok: false, reason: '通知已被本浏览器阻止' };
+  return { ok: true, reason: Notification.permission === 'granted' ? '已允许' : '尚未授权' };
+}
+
+function notifyDiag() {
+  const perm = ('Notification' in window) ? Notification.permission : 'unsupported';
+  return 'permission=' + perm + ' · secure=' + window.isSecureContext;
+}
+
+function syncNotifySettingsUI() {
+  const a = document.getElementById('swDesktopNotify');
+  const b = document.getElementById('swInPageAlert');
+  const msg = document.getElementById('notifySettingsMsg');
+  const hint = document.getElementById('desktopNotifyHint');
+  const st = systemNotifyStatus();
+  const perm = notifySupported() ? Notification.permission : 'unsupported';
+  if (a) {
+    a.checked = desktopNotifyOn;
+    a.disabled = !notifySupported() || !window.isSecureContext;
+    const row = a.closest('.item');
+    if (row) row.style.opacity = a.disabled ? '0.55' : '1';
+  }
+  if (hint) {
+    let t;
+    if (perm === 'granted') t = '已允许。待审批时弹系统通知，点通知直接跳回面板并高亮那一条';
+    else if (perm === 'denied') t = '浏览器把这个站点设成「阻止」了。点地址栏左侧的锁 / 信息图标 → 通知 → 改成允许，改完这里会自动识别';
+    else if (perm === 'default') t = '还没授权。点开关会去申请；Edge 默认静默处理，只会弹一个「通知已屏蔽」的小气泡，需要你点地址栏左侧域名前面的铃铛图标手动允许';
+    else t = '这个浏览器给不了系统通知：' + st.reason;
+    if (desktopNotifyOn && perm !== 'granted') t += '（开关虽然开着，但没授权，现在不生效）';
+    hint.textContent = t;
+  }
+  if (b) b.checked = inPageAlert;
+  if (msg) {
+    msg.textContent = '状态：' + notifyDiag() + ' · 桌面通知开关=' + (desktopNotifyOn ? '开' : '关') + '（未授权时开关开着也不会生效）';
+  }
+}
+
+const swDesktop = document.getElementById('swDesktopNotify');
+if (swDesktop) swDesktop.addEventListener('change', async () => {
+  const st = systemNotifyStatus();
+  if (!st.ok) { swDesktop.checked = false; syncNotifySettingsUI(); toast('这个浏览器给不了系统通知：' + st.reason); return; }
+  desktopNotifyOn = swDesktop.checked;
+  localStorage.setItem('mcphand_desktop_notify', desktopNotifyOn ? '1' : '0');
+  if (desktopNotifyOn && Notification.permission !== 'granted') {
+    let p = 'default';
+    try { p = await Notification.requestPermission(); } catch (e) { p = Notification.permission; }
+    if (p !== 'granted') {
+      syncNotifySettingsUI();
+      alertBarText();
+      if (p === 'denied') {
+        toast('浏览器已把它设为阻止，点地址栏左侧的锁 / 信息图标 → 通知 → 允许');
+      } else {
+        startNotifyPoll();
+        syncNotifySettingsUI();
+        toast('申请已发出，但没弹框：点地址栏左侧域名前面的铃铛 → 允许接收通知');
+      }
+      return;
+    }
+  }
+  notifyDismissed = false;
+  localStorage.removeItem('mcphand_notify_dismissed');
+  syncNotifySettingsUI();
+  alertBarText();
+  toast(desktopNotifyOn ? '桌面通知已开启' : '桌面通知已关闭');
+});
+
+const swInPage = document.getElementById('swInPageAlert');
+if (swInPage) swInPage.addEventListener('change', () => {
+  inPageAlert = swInPage.checked;
+  localStorage.setItem('mcphand_inpage_alert', inPageAlert ? '1' : '0');
+  notifyDismissed = false;
+  localStorage.removeItem('mcphand_notify_dismissed');
+  syncNotifySettingsUI();
+  alertBarText();
+  toast(inPageAlert ? '页面内提醒已开启' : '页面内提醒已关闭');
+});
+
+syncNotifySettingsUI();
 syncNotifyBar();
 
 async function refresh() {
@@ -2191,7 +2459,16 @@ async function refresh() {
     $('pendCount').textContent = String(d.pending.length);
     maybeNotifyPending(d.pending);
     syncNotifyBar();
-    $('pendingList').innerHTML = d.pending.length ? d.pending.map(a => {
+    const pendEl = $('pendingList');
+    const pendSig = JSON.stringify(d.pending || []);
+    if (pendEl._sig !== pendSig) {
+    pendEl._sig = pendSig;
+    const activeEl = document.activeElement;
+    let keepFocus = null;
+    if (activeEl && pendEl.contains(activeEl) && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) {
+      keepFocus = { id: activeEl.id, value: activeEl.value, s: activeEl.selectionStart, e: activeEl.selectionEnd };
+    }
+    pendEl.innerHTML = d.pending.length ? d.pending.map(a => {
       if (a.kind === 'question') {
         const opts = Array.isArray(a.options) ? a.options : [];
         return `
@@ -2250,6 +2527,15 @@ async function refresh() {
           <div class="muted">出现阻塞或高风险操作时，它会先出现在这里。</div>
         </div>
       </div>`;
+    if (keepFocus && keepFocus.id) {
+      const el = document.getElementById(keepFocus.id);
+      if (el) {
+        el.value = keepFocus.value;
+        try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
+        try { el.setSelectionRange(keepFocus.s, keepFocus.e); } catch (e) {}
+      }
+    }
+    }
     const logs = Array.isArray(d.autoLogs) ? d.autoLogs : [];
     const oldLogsEl = $('autoLogsBox');
     const logsWasOpen = oldLogsEl ? oldLogsEl.open : false;
