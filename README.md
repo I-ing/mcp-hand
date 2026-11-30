@@ -87,7 +87,7 @@ mcp-hand/
 
 ## 安全机制说明
 
-- **免费审核渠道三顺位（v1.0.5）**：① Google 双模型（`gemini-decision-1` + `gemini-3.5-flash-lite`）→ ② Intern 决策通道（`intern-s2` 决策小模型 + `Atria-Dawn` 大模型）→ ③ Qwen 兜底。Intern 这路的合并口径：两个模型各出一份 `{decision, risk, allow, reason}` JSON，**大模型没输出就听小模型；大模型输出的风险值比小模型低就听小模型；比小模型高就听大模型**（永远取更严的一方）；只要任一方给出 `deny`，最终结果就是 `deny`。渠道自检可用 `POST /api/free-review?force=google|intern|qwen` 单跑某一路。
+- **免费审核渠道三顺位（v1.0.5 新增，v1.0.7 改用 SystemOne 协议）**：① Google 双模型（`gemini-decision-1` + `gemini-3.5-flash-lite`）→ ② Intern 决策通道（`intern-decision-4b` + `Atria-Dawn`）→ ③ Qwen 兜底。Intern 这一路是两个协议混用：小模型 `intern-decision-4b` 走 **SystemOne（TypeSafe）协议** `POST /v1/systemone`，提交 `state` + `noul` 问题（必须带 `true`/`false` 的 `criteria`），直接拿回风险/放行概率，不生成文本、实测 0.3 秒级；大模型 `Atria-Dawn` 走 OpenAI 协议 `/v1/chat/completions` 并要求输出决策 JSON。合并口径：**大模型没输出就听小模型；大模型风险值比小模型低就听小模型；比小模型高就听大模型**（永远取更严的一方），只要任一方给出 `deny`，最终就是 `deny`。注意 `intern-decision-4b` **不能**走 `/v1/chat/completions`（会 404），它只认 SystemOne 协议。渠道自检可用 `POST /api/free-review?force=google|intern|qwen`。
 - **首次调用下发使用说明（v1.0.4 新增）**：每个新会话的第一次工具调用，返回里会先附一份使用说明，教 AI 怎么在这个人机协作环境里干活。核心两条：遇到审批不要停住，每 5 秒用 `hand_confirm` 轮询、累计约 30 秒；30 秒仍没通过，先怀疑自己这条指令在人工看来像危险操作，改成更小粒度、意图更清晰的写法再试。相关口径同时写进了 MCP `initialize` 的 `instructions` 与 `needs_confirmation` 的 `hint`，三层兜底。
 - **AI 判拒才二次确认（v1.0.2 新增，重点）**：是否二次确认完全取决于 AI 的结论——AI 判定「意图不一致 / 高风险 / 审核失败」时，卡片标红并弹出确认层，要再看一遍命令再点一次；AI 判定可以放行时，哪怕是删除命令也只点一次就执行。**AI 拒绝的操作永远不会被自动放行**，也不进「本会话免审」。
 - **默认 AI 自动审批走免费通道（v1.0.3）**：全新安装默认 `autoApprove: true` + `reviewMode: "auto"` + 内置 `free_qwen` 免费审核通道，开箱即用，不用自己填 Key。AI 一般 3 秒内审完；只有它拿不准或判定有风险时，才会把决定权交回给你。想要每一次都人工点，把审批模式切到「手动审批」即可。

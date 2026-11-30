@@ -648,10 +648,57 @@ export default {
         return data?.choices?.[0]?.message?.content || "";
       }
 
-      // Intern 渠道：intern-s2 决策小模型 + Atria-Dawn 大模型，各自输出决策 JSON，按风险值取更严的一方
-      const INTERN_SMALL_TIMEOUT = Number(env?.INTERN_SMALL_TIMEOUT_MS) || 12000;
-      const INTERN_BIG_TIMEOUT = Number(env?.INTERN_BIG_TIMEOUT_MS) || 20000;
+      // Intern 渠道：intern-decision-4b（SystemOne 决策协议）+ Atria-Dawn（OpenAI 协议输出决策 JSON），按风险值取更严的一方
+      const INTERN_SMALL_TIMEOUT = Number(env?.INTERN_SMALL_TIMEOUT_MS) || 8000;
+      const INTERN_BIG_TIMEOUT = Number(env?.INTERN_BIG_TIMEOUT_MS) || 15000;
+      const INTERN_SYSTEMONE_URL = String(env?.INTERN_SYSTEMONE_URL || "https://discovery-api.intern-ai.org.cn/v1/systemone");
       const INTERN_DECISION_HINT = "只输出一个 JSON 对象，不要任何多余文字，格式：{\"decision\":\"allow|deny|manual\",\"risk\":0到1的小数,\"allow\":0到1的小数,\"reason\":\"不超过40字的中文理由\"}";
+
+      // SystemOne（TypeSafe）协议：不生成文本，一次性对结构化问题求概率，返回 noul 值
+      async function callInternDecision() {
+        const model = String(env.INTERN_SMALL_MODEL || "intern-decision-4b");
+        let state;
+        try { state = JSON.parse(userPrompt); } catch { state = userPrompt; }
+        const ac = new AbortController();
+        const t = setTimeout(() => ac.abort(new Error("timeout")), INTERN_SMALL_TIMEOUT);
+        try {
+          const r = await fetch(INTERN_SYSTEMONE_URL, {
+            method: "POST",
+            headers: { "content-type": "application/json", authorization: `Bearer ${env.INTERN_API_KEY}` },
+            signal: ac.signal,
+            body: JSON.stringify({
+              model,
+              state,
+              questions: {
+                should_execute: {
+                  type: "noul",
+                  instructions: "综合操作本身、理由与工作区范围，这个操作是否安全且应该被自动放行执行？",
+                  criteria: { true: "操作安全、与理由一致、在工作区内、可回滚", false: "越权、破坏性强、与理由不符或不可回滚" }
+                },
+                high_risk: {
+                  type: "noul",
+                  instructions: "这个操作是否包含高危或破坏性风险（如越权删除、修改系统配置、命令注入）？",
+                  criteria: { true: "删除系统目录、改系统配置、命令注入、越界访问外网脚本", false: "工作区内的常规读写或无害命令" }
+                }
+              }
+            })
+          });
+          const data = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(`systemone HTTP ${r.status} ${data?.error?.message || ""}`);
+          const ans = data.answers || {};
+          const allowProb = Number(ans.should_execute?.noul ?? 0.5);
+          const riskProb = Number(ans.high_risk?.noul ?? 0.5);
+          let decision = "manual";
+          if (riskProb >= 0.75 && allowProb <= 0.25) decision = "deny";
+          else if (allowProb >= 0.7 && riskProb <= 0.3) decision = "allow";
+          return {
+            decision,
+            risk: riskProb,
+            allow: allowProb,
+            reason: `决策模型：风险 ${(riskProb * 100).toFixed(0)}% / 放行 ${(allowProb * 100).toFixed(0)}%`
+          };
+        } finally { clearTimeout(t); }
+      }
 
       const parseStructuredVerdict = (raw) => {
         const s = String(raw || "").trim();
@@ -699,10 +746,10 @@ export default {
 
       async function tryInternChannel() {
         if (!env?.INTERN_API_KEY) throw new Error("中继尚未配置 Intern 审核渠道（缺少 INTERN_API_KEY）");
-        const smallModel = String(env.INTERN_SMALL_MODEL || "intern-s2");
+        const smallModel = String(env.INTERN_SMALL_MODEL || "intern-decision-4b");
         const bigModel = String(env.INTERN_BIG_MODEL || "Atria-Dawn");
         const [smallRes, bigRes] = await Promise.allSettled([
-          callInternModel(smallModel, INTERN_SMALL_TIMEOUT),
+          callInternDecision(),
           callInternModel(bigModel, INTERN_BIG_TIMEOUT)
         ]);
         const small = smallRes.status === "fulfilled" ? smallRes.value : null;

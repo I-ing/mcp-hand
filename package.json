@@ -1,6 +1,6 @@
 {
   "name": "mcp-hand",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "Universal multi-tenant local MCP bridge with BYOK AI auto-review (OpenAI-compatible & Google AI Studio) and self-hostable Cloudflare Worker relay.",
   "type": "module",
   "engines": {

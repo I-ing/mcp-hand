@@ -27,10 +27,12 @@ RELAY_INVITE_CODE = ""
 QWEN_BASE_URL = "https://api.hcnsec.cn/v1"
 QWEN_MODEL = "Qwen3.8-Flash-Next"
 # Intern 决策渠道（谷歌不可用时的第二顺位；密钥通过 `npx wrangler secret put INTERN_API_KEY` 配置）
+# 小模型走 SystemOne 协议（/v1/systemone，不生成文本、直接返回 noul 概率）
+# 大模型走 OpenAI 协议（/v1/chat/completions，要求输出决策 JSON）
 INTERN_BASE_URL = "https://discovery-api.intern-ai.org.cn/v1"
-INTERN_SMALL_MODEL = "intern-s2"
+INTERN_SYSTEMONE_URL = "https://discovery-api.intern-ai.org.cn/v1/systemone"
+INTERN_SMALL_MODEL = "intern-decision-4b"
 INTERN_BIG_MODEL = "Atria-Dawn"
-INTERN_TIMEOUT_MS = "12000"
-# 决策小模型偏慢（实测 10~26 秒），单独给它 10 秒上限，超时就只用大模型判定，避免整条链路被拖死
-INTERN_SMALL_TIMEOUT_MS = "10000"
-INTERN_BIG_TIMEOUT_MS = "12000"
+# 决策模型实测 0.3s 级别，给 8 秒足够；大模型给 15 秒
+INTERN_SMALL_TIMEOUT_MS = "8000"
+INTERN_BIG_TIMEOUT_MS = "15000"
