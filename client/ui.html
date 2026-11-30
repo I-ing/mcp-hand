@@ -1989,22 +1989,22 @@ $('btnTestReview').addEventListener('click', async () => {
   }
 });
 
-/* 高危操作二次确认：不允许"点一下允许就删" */
-function confirmDanger(label, cmdText) {
+/* AI 判拒绝时的二次确认：不是按命令类型拦，是按 AI 的结论拦 */
+function confirmDanger(aiReason, cmdText) {
   return new Promise(resolve => {
     const mask = document.createElement('div');
     mask.id = 'dangerMask';
     mask.innerHTML = `
       <div class="sheet">
         <div class="sheet-head">
-          <b>⚠ 再确认一次：这一步执行后不可撤销</b>
-          <p>${esc(label)}。别只看评分颜色，先看清楚下面是 AI 要执行的确切命令。</p>
+          <b>⚠ AI 说这个操作不该执行</b>
+          <p>${esc(aiReason || 'AI 审核判定风险不明确，建议人工核对')}</p>
         </div>
         ${cmdText ? `<div class="cmd">${esc(cmdText)}</div>` : ''}
-        <div class="warn">快照和回收站只是兜底，不是撤销键。确认这是你自己要它做的事，再点右边。</div>
+        <div class="warn">你可以不理会 AI 直接执行，但请确认这是你自己要它做的事。</div>
         <div class="sheet-foot">
-          <button class="cancel">取消，不执行</button>
-          <button class="confirm">确认执行</button>
+          <button class="cancel">算了，不执行</button>
+          <button class="confirm">我想清楚了，执行</button>
         </div>
       </div>`;
     document.body.appendChild(mask);
@@ -2037,12 +2037,12 @@ $('pendingList').addEventListener('click', async e => {
   const b = e.target.closest('[data-decide]');
   if (!b) return;
   const isAllow = b.dataset.decide === 'allow';
-  const dangerHigh = b.dataset.danger === 'high';
-  if (isAllow && dangerHigh) {
+  const needConfirm = b.dataset.confirm === '1';
+  if (isAllow && needConfirm) {
     const row = b.closest('.hand-row');
     const cmdText = row?.querySelector('pre')?.textContent || '';
-    const bannerText = row?.querySelector('.danger-banner')?.textContent?.replace(/^.*?高风险\s*·\s*/, '') || '执行后不可恢复';
-    const ok = await confirmDanger(bannerText, cmdText);
+    const aiReason = row?.querySelector('.danger-banner')?.textContent?.replace(/^.*?(?=[\u4e00-\u9fa5A-Za-z])/, '') || '';
+    const ok = await confirmDanger(aiReason, cmdText);
     if (!ok) { toast('已取消，未执行任何操作'); return; }
   }
   b.disabled = true;
@@ -2050,7 +2050,7 @@ $('pendingList').addEventListener('click', async e => {
     const res = await api('/api/decide', {
       action_id: b.dataset.aid,
       decision: b.dataset.decide,
-      confirm: isAllow && dangerHigh ? true : undefined
+      confirm: isAllow && needConfirm ? true : undefined
     });
     if (res && res.need_confirm) {
       toast('后端要求二次确认，请重新点一次');
@@ -2145,20 +2145,20 @@ async function refresh() {
               ${ap !== null ? `<span class="hand-metric ${ap >= 70 ? 'is-good' : 'is-mid'}">放行 ${ap}%</span>` : ''}
             </div>${rv.summary ? `<div class="hand-review-note">${esc(rv.summary)}</div>` : ''}`
           : rv.summary ? `<div class="hand-review-note">${esc(rv.summary)}</div>` : '';
-      const dg = a.danger || {};
-      const isHigh = dg.level === 'high';
+      const needConfirm = Boolean(a.confirmRequired);
+      const aiSaid = (rv.summary || '').trim();
       return `
-      <div class="item hand-row${isHigh ? ' is-danger' : ''}">
+      <div class="item hand-row${needConfirm ? ' is-danger' : ''}">
         <div class="row" style="justify-content:space-between">
           <strong>${esc(a.title || `${a.tool} · ${a.reason}`)}</strong>
           <span class="mono muted">${esc(a.id)}</span>
         </div>
-        ${isHigh ? `<div class="danger-banner"><span class="dot"></span>高风险 · ${esc(dg.label || '执行后不可恢复')}</div>` : ''}
+        ${needConfirm ? `<div class="danger-banner"><span class="dot"></span>${esc(aiSaid || 'AI 判定这个操作不该直接执行')}</div>` : ''}
         ${a.command ? `<pre>${esc(a.command)}</pre>` : ''}
         ${a.path ? `<div class="mono" style="margin-top:6px">${esc(a.path)}</div>` : ''}
         ${reviewBlock}
         <div class="row" style="margin-top:10px;gap:8px">
-          <button class="hand-btn hand-allow${isHigh ? ' is-danger' : ''}" data-decide="allow" data-aid="${esc(a.id)}" data-danger="${isHigh ? 'high' : ''}">${isHigh ? '允许执行（还要确认一次）' : '允许执行'}</button>
+          <button class="hand-btn hand-allow${needConfirm ? ' is-danger' : ''}" data-decide="allow" data-aid="${esc(a.id)}" data-confirm="${needConfirm ? '1' : ''}">${needConfirm ? '仍要执行（再确认一次）' : '允许执行'}</button>
           <button class="hand-btn hand-deny" data-decide="deny" data-aid="${esc(a.id)}">拒绝</button>
         </div>
       </div>`;
