@@ -1236,8 +1236,9 @@
         <p class="muted">AI 只能在以下允许目录内读写文件与执行命令，越界会被自动拦截。</p>
         <div id="rootsList"></div>
         <div class="row" style="margin-top:6px">
-          <input type="text" id="newRootPath" class="grow mono" placeholder="输入目录绝对路径，如 D:\Projects">
+          <input type="text" id="newRootPath" class="grow mono" readonly placeholder="点右侧「选择文件夹」挑目录">
           <div class="cselect" id="csRootMode" style="min-width:128px"></div>
+          <button class="btn" id="btnPickRoot" type="button">选择文件夹</button>
           <button class="btn primary" id="btnAddRoot">添加目录</button>
         </div>
       </div>
@@ -1956,9 +1957,90 @@ $('rootsList').addEventListener('click', async e => {
   renderRoots();
   refresh();
 });
+/* 文件夹选择弹窗（网页内实现，跨平台可用） */
+function pickFolderDialog(startPath) {
+  return new Promise((resolve) => {
+    let cur = startPath || '';
+    const mask = document.createElement('div');
+    mask.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:rgba(4,7,14,.62);backdrop-filter:blur(6px)';
+    const box = document.createElement('div');
+    box.style.cssText = 'width:min(680px,92vw);max-height:78vh;display:flex;flex-direction:column;background:#0e1420;border:1px solid rgba(255,255,255,.14);border-radius:16px;overflow:hidden;box-shadow:0 28px 80px rgba(0,0,0,.6)';
+    box.innerHTML = '<div style="display:flex;gap:8px;align-items:center;padding:14px 16px;border-bottom:1px solid rgba(255,255,255,.08)">'
+      + '<strong style="font-size:14px;white-space:nowrap">选择文件夹</strong>'
+      + '<input id="pfPath" readonly class="mono" style="flex:1;min-width:0;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);color:#cfd8e8;border-radius:8px;padding:7px 9px;font-size:12px">'
+      + '</div>'
+      + '<div id="pfList" style="flex:1;overflow:auto;padding:6px 0;min-height:180px"></div>'
+      + '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px;border-top:1px solid rgba(255,255,255,.08)">'
+      + '<span id="pfMsg" class="muted" style="font-size:12px"></span>'
+      + '<div style="display:flex;gap:8px">'
+      + '<button class="btn" id="pfCancel" type="button">取消</button>'
+      + '<button class="btn primary" id="pfPick" type="button">就用这个文件夹</button>'
+      + '</div></div>';
+    mask.appendChild(box);
+    document.body.appendChild(mask);
+
+    const listEl = box.querySelector('#pfList');
+    const pathEl = box.querySelector('#pfPath');
+    const msgEl = box.querySelector('#pfMsg');
+
+    const close = (val) => { mask.remove(); resolve(val); };
+    const row = (label, target, isUp) => {
+      const d = document.createElement('div');
+      d.style.cssText = 'display:flex;align-items:center;gap:10px;padding:9px 18px;cursor:pointer;font-size:13px;color:#dbe4f3';
+      d.onmouseenter = () => { d.style.background = 'rgba(91,124,255,.14)'; };
+      d.onmouseleave = () => { d.style.background = 'transparent'; };
+      d.innerHTML = '<span style="opacity:.75">' + (isUp ? '↑' : '📁') + '</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + label + '</span>';
+      d.onclick = () => load(target);
+      return d;
+    };
+
+    async function load(target) {
+      msgEl.textContent = '读取中…';
+      try {
+        const j = await api('/api/browse' + (target ? '?path=' + encodeURIComponent(target) : ''));
+        cur = j.path || '';
+        pathEl.value = cur || '（选择磁盘）';
+        listEl.innerHTML = '';
+        if (j.parent) listEl.appendChild(row('上一级', j.parent, true));
+        if (!j.dirs.length) {
+          const e = document.createElement('div');
+          e.className = 'muted';
+          e.style.cssText = 'padding:14px 18px;font-size:12px';
+          e.textContent = '这个目录下没有子文件夹，可以直接选它';
+          listEl.appendChild(e);
+        }
+        j.dirs.forEach((it) => listEl.appendChild(row(it.name, it.path, false)));
+        msgEl.textContent = j.dirs.length + ' 个子文件夹';
+      } catch (e) {
+        msgEl.textContent = e.message || '读取失败';
+      }
+    }
+
+    box.querySelector('#pfPick').onclick = () => close(cur);
+    box.querySelector('#pfCancel').onclick = () => close('');
+    mask.addEventListener('click', (e) => { if (e.target === mask) close(''); });
+    load(cur);
+  });
+}
+
+/* 统一走网页内的文件夹选择弹窗（不依赖系统对话框，任何会话下都能用） */
+async function pickFolderPath() {
+  const p = await pickFolderDialog($('newRootPath').value.trim());
+  return p || '';
+}
+if ($('btnPickRoot')) {
+  $('btnPickRoot').addEventListener('click', async () => {
+    const p = await pickFolderPath();
+    if (p) $('newRootPath').value = p;
+  });
+}
 $('btnAddRoot').addEventListener('click', async () => {
-  const p = $('newRootPath').value.trim();
-  if (!p) return toast('请先输入目录路径');
+  let p = $('newRootPath').value.trim();
+  if (!p) {
+    p = await pickFolderPath();
+    if (!p) return;
+    $('newRootPath').value = p;
+  }
   currentRoots.push({ path: p, mode: csRootMode.getValue() });
   await api('/api/config', { roots: currentRoots });
   $('newRootPath').value = '';
@@ -2284,6 +2366,23 @@ async function onNotifyBtnClick() {
   toast('己发起申请，但没收到授权。点地址栏左侧域名前面的铃铛图标，选「允许接收通知」', 5200);
 }
 
+/* 页面异常自愈：从系统通知/带查询串的入口打开导致首屏空白时，自动回到干净根路径 */
+function pageLooksBlank() {
+  return !document.getElementById('pendingList') || !document.getElementById('rootsList');
+}
+function rescueBlankPage() {
+  if (!pageLooksBlank()) return;
+  let n = 0;
+  try { n = Number(sessionStorage.getItem('mcphand_rescue') || 0); } catch (e) {}
+  if (n >= 2) return;
+  try { sessionStorage.setItem('mcphand_rescue', String(n + 1)); } catch (e) {}
+  const clean = location.origin + '/';
+  if (location.href !== clean) location.replace(clean);
+  else location.reload();
+}
+window.addEventListener('pageshow', () => setTimeout(rescueBlankPage, 400));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(rescueBlankPage, 400); });
+
 function focusPending() {
   try { window.focus(); } catch (e) {}
   const el = document.getElementById('pendingList');
@@ -2315,7 +2414,7 @@ function maybeNotifyPending(list) {
     const body = isQ ? (a.question || a.reason || '') : (a.command || a.reason || '');
     try {
       const n = new Notification(title, { body: String(body).slice(0, 140), tag: 'mcphand-' + a.id });
-      n.onclick = () => { focusPending(); try { n.close(); } catch (e) {} };
+      n.onclick = () => { focusPending(); rescueBlankPage(); try { n.close(); } catch (e) {} };
     } catch (e) {}
   });
 

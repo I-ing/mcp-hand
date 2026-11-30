@@ -871,9 +871,44 @@ const uiServer = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
   const p = url.pathname;
 
-  if (p === "/" && req.method === "GET") {
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+  // 控制台页面：根路径、/index.html、以及任何带查询串/前端路由的 GET 都回同一份 ui.html，
+  // 避免通知点击等入口带上 ?xxx / #xxx 或多余路径时落到 404 白屏。
+  if (!p.startsWith("/api/") && req.method === "GET") {
+    res.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "x-frame-options": "SAMEORIGIN"
+    });
     return res.end(fs.readFileSync(path.join(HERE, "ui.html"), "utf8"));
+  }
+
+  // 目录浏览（供网页内文件夹选择弹窗使用）
+  if (p === "/api/browse" && req.method === "GET") {
+    const target = String(url.searchParams.get("path") || "").trim();
+    if (!target) {
+      const drives = [];
+      for (const ch of "CDEFGHIJKLMNOPQRSTUVWXYZAB") {
+        const root = `${ch}:\\`;
+        try { if (fs.existsSync(root)) drives.push({ name: root, path: root }); } catch {}
+      }
+      return sendJson(res, 200, { ok: true, path: "", parent: "", dirs: drives, sep: path.sep });
+    }
+    const abs = path.resolve(target);
+    let entries = [];
+    try {
+      entries = fs
+        .readdirSync(abs, { withFileTypes: true })
+        .filter((e) => {
+          if (e.name.startsWith("$")) return false;
+          try { return e.isDirectory(); } catch { return false; }
+        })
+        .map((e) => ({ name: e.name, path: path.join(abs, e.name) }))
+        .sort((a, b) => a.name.localeCompare(b.name, "zh"));
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: `读不了这个目录：${err.message}` });
+    }
+    const parent = path.dirname(abs);
+    return sendJson(res, 200, { ok: true, path: abs, parent: parent === abs ? "" : parent, dirs: entries, sep: path.sep });
   }
 
   if (p === "/api/state" && req.method === "GET") {
