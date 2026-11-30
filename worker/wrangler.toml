@@ -31,3 +31,6 @@ INTERN_BASE_URL = "https://discovery-api.intern-ai.org.cn/v1"
 INTERN_SMALL_MODEL = "intern-s2"
 INTERN_BIG_MODEL = "Atria-Dawn"
 INTERN_TIMEOUT_MS = "12000"
+# 决策小模型偏慢（实测 10~26 秒），单独给它 10 秒上限，超时就只用大模型判定，避免整条链路被拖死
+INTERN_SMALL_TIMEOUT_MS = "10000"
+INTERN_BIG_TIMEOUT_MS = "12000"

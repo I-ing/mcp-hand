@@ -649,7 +649,8 @@ export default {
       }
 
       // Intern 渠道：intern-s2 决策小模型 + Atria-Dawn 大模型，各自输出决策 JSON，按风险值取更严的一方
-      const INTERN_TIMEOUT = Number(env?.INTERN_TIMEOUT_MS) || 12000;
+      const INTERN_SMALL_TIMEOUT = Number(env?.INTERN_SMALL_TIMEOUT_MS) || 12000;
+      const INTERN_BIG_TIMEOUT = Number(env?.INTERN_BIG_TIMEOUT_MS) || 20000;
       const INTERN_DECISION_HINT = "只输出一个 JSON 对象，不要任何多余文字，格式：{\"decision\":\"allow|deny|manual\",\"risk\":0到1的小数,\"allow\":0到1的小数,\"reason\":\"不超过40字的中文理由\"}";
 
       const parseStructuredVerdict = (raw) => {
@@ -671,11 +672,11 @@ export default {
         } catch { return null; }
       };
 
-      async function callInternModel(model) {
+      async function callInternModel(model, timeoutMs) {
         const base = String(env.INTERN_BASE_URL || "https://discovery-api.intern-ai.org.cn/v1").replace(/\/+$/, "");
         const endpoint = base.endsWith("/chat/completions") ? base : `${base}/chat/completions`;
         const ac = new AbortController();
-        const t = setTimeout(() => ac.abort(new Error("timeout")), INTERN_TIMEOUT);
+        const t = setTimeout(() => ac.abort(new Error("timeout")), timeoutMs);
         try {
           const r = await fetch(endpoint, {
             method: "POST",
@@ -700,15 +701,22 @@ export default {
         if (!env?.INTERN_API_KEY) throw new Error("中继尚未配置 Intern 审核渠道（缺少 INTERN_API_KEY）");
         const smallModel = String(env.INTERN_SMALL_MODEL || "intern-s2");
         const bigModel = String(env.INTERN_BIG_MODEL || "Atria-Dawn");
-        const [smallRes, bigRes] = await Promise.allSettled([callInternModel(smallModel), callInternModel(bigModel)]);
+        const [smallRes, bigRes] = await Promise.allSettled([
+          callInternModel(smallModel, INTERN_SMALL_TIMEOUT),
+          callInternModel(bigModel, INTERN_BIG_TIMEOUT)
+        ]);
         const small = smallRes.status === "fulfilled" ? smallRes.value : null;
         const big = bigRes.status === "fulfilled" ? bigRes.value : null;
-        if (!small && !big) throw new Error("Intern 双模型都没有返回可用的决策 JSON");
+        if (!small && !big) {
+          const e1 = smallRes.status === "rejected" ? String(smallRes.reason?.message || smallRes.reason) : "空返回";
+          const e2 = bigRes.status === "rejected" ? String(bigRes.reason?.message || bigRes.reason) : "空返回";
+          throw new Error(`Intern 双模型都没有返回可用的决策 JSON（小模型：${e1}；大模型：${e2}）`);
+        }
 
         // 合并口径：大模型没输出 → 小模型；大模型风险更低 → 小模型；大模型风险更高 → 大模型
         let pick = null, from = "";
         if (!big) { pick = small; from = `小模型 ${smallModel}`; }
-        else if (!small) { pick = big; from = `大模型 ${bigModel}`; }
+        else if (!small) { pick = big; from = `大模型 ${bigModel}（小模型超时未返回）`; }
         else if (big.risk > small.risk) { pick = big; from = `大模型 ${bigModel}`; }
         else { pick = small; from = `小模型 ${smallModel}`; }
 
@@ -738,14 +746,15 @@ export default {
           return jsonRes({ ok: true, channel: "google", model: CHANNEL_LABEL, limit, content: JSON.stringify(verdict) });
         } catch {}
       }
+      let internErr = "";
       if (!skipIntern && env?.INTERN_API_KEY) {
         try {
           const verdict = await tryInternChannel();
           return jsonRes({ ok: true, channel: "intern", model: CHANNEL_LABEL, limit, content: JSON.stringify(verdict) });
-        } catch {}
+        } catch (e) { internErr = String(e?.message || e); }
       }
       if (skipQwen) {
-        return jsonRes({ ok: false, error: `渠道 ${force || "unknown"} 不可用`, model: CHANNEL_LABEL, limit, remaining }, 502);
+        return jsonRes({ ok: false, error: `渠道 ${force || "unknown"} 不可用${internErr ? "：" + internErr : ""}`, model: CHANNEL_LABEL, limit, remaining }, 502);
       }
       try {
         const content = await tryQwenChannel();

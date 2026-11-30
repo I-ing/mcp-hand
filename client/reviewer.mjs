@@ -180,7 +180,7 @@ export async function reviewAction(reviewCfg, action) {
   }, null, 2);
 
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), Math.min(Math.max(Number(reviewCfg.timeoutMs) || 15000, 3000), 30000));
+  const timer = setTimeout(() => ctl.abort(), Math.min(Math.max(Number(reviewCfg.timeoutMs) || 25000, 3000), 45000));
   try {
     if (reviewCfg.provider === "free_qwen") {
       return await callFreeQwen(reviewCfg, systemPrompt, userPrompt, ctl.signal);
