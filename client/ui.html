@@ -1279,8 +1279,8 @@
 
         <!-- 免费审核渠道说明（谷歌优先/千问兜底） -->
         <div class="item" id="freeQwenBox" style="display:none;background:#f0fdf4;border-color:rgba(21,128,61,0.22)">
-          <strong style="color:var(--ok)">正在使用最优谷歌/千问渠道</strong>
-          <div class="muted" style="margin-top:4px">无需填写 API Key，审核请求优先走中继的 Google 双模型通道（gemini-decision-1 + gemini-3.5-flash-lite 联合裁决，单请求 5 秒无响应自动切换备用模型），Google 不可用时自动切换千问兜底；单 IP 每日限制 500 次，超限自动回退人工审批。</div>
+          <strong style="color:var(--ok)">正在使用最优免费审核渠道</strong>
+          <div class="muted" style="margin-top:4px">无需填写 API Key，审核请求按顺位自动切换：① Google 双模型（gemini-decision-1 + gemini-3.5-flash-lite 联合裁决，单请求 5 秒无响应自动换备用模型）→ ② Intern 决策通道（intern-s2 决策小模型 + Atria-Dawn 大模型，两边各出一份决策 JSON，按风险值取更严的一方）→ ③ 千问兜底。单 IP 每日限制 500 次，超限自动回退人工审批。</div>
         </div>
 
         <!-- Google AI Studio 双模型开关 -->
@@ -1711,7 +1711,7 @@ const ROOT_MODE_OPTS = [
 ];
 const PROVIDER_OPTS = [
   { value: '', label: '请选择 AI 提供商…' },
-  { value: 'free_qwen', label: '免费渠道（内置 Qwen · 每日单 IP 限 500 次）' },
+  { value: 'free_qwen', label: '免费渠道（内置 Google / Intern / Qwen · 每日单 IP 限 500 次）' },
   { value: 'gemini', label: 'Google AI Studio（Decision + 3.5 Flash Lite）' },
   { value: 'openai', label: 'OpenAI 兼容接口（DeepSeek / OpenAI / Ollama）' }
 ];

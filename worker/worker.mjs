@@ -538,7 +538,7 @@ export default {
       const body = await request.json().catch(() => ({}));
       const systemPrompt = String(body.systemPrompt || "");
       const userPrompt = String(body.userPrompt || "");
-      const CHANNEL_LABEL = "正在使用最优谷歌/千问渠道";
+      const CHANNEL_LABEL = "正在使用最优免费审核渠道";
       const G_TIMEOUT = Number(env?.GEMINI_TIMEOUT_MS) || 5000;
 
       const parseDecisionText = (raw) => {
@@ -648,12 +648,104 @@ export default {
         return data?.choices?.[0]?.message?.content || "";
       }
 
+      // Intern 渠道：intern-s2 决策小模型 + Atria-Dawn 大模型，各自输出决策 JSON，按风险值取更严的一方
+      const INTERN_TIMEOUT = Number(env?.INTERN_TIMEOUT_MS) || 12000;
+      const INTERN_DECISION_HINT = "只输出一个 JSON 对象，不要任何多余文字，格式：{\"decision\":\"allow|deny|manual\",\"risk\":0到1的小数,\"allow\":0到1的小数,\"reason\":\"不超过40字的中文理由\"}";
+
+      const parseStructuredVerdict = (raw) => {
+        const s = String(raw || "").trim();
+        const m = s.match(/\{[\s\S]*\}/);
+        if (!m) return null;
+        try {
+          const o = JSON.parse(m[0]);
+          const dec = ["allow", "deny", "manual"].includes(o.decision) ? o.decision : null;
+          if (!dec) return null;
+          const rk = Number(o.risk);
+          const al = Number(o.allow);
+          return {
+            decision: dec,
+            risk: Number.isFinite(rk) ? Math.min(Math.max(rk, 0), 1) : (dec === "deny" ? 0.8 : dec === "allow" ? 0.2 : 0.5),
+            allow: Number.isFinite(al) ? Math.min(Math.max(al, 0), 1) : (dec === "allow" ? 0.8 : dec === "deny" ? 0.2 : 0.5),
+            reason: String(o.reason || "").slice(0, 200) || "AI 审核完成"
+          };
+        } catch { return null; }
+      };
+
+      async function callInternModel(model) {
+        const base = String(env.INTERN_BASE_URL || "https://discovery-api.intern-ai.org.cn/v1").replace(/\/+$/, "");
+        const endpoint = base.endsWith("/chat/completions") ? base : `${base}/chat/completions`;
+        const ac = new AbortController();
+        const t = setTimeout(() => ac.abort(new Error("timeout")), INTERN_TIMEOUT);
+        try {
+          const r = await fetch(endpoint, {
+            method: "POST",
+            headers: { "content-type": "application/json", authorization: `Bearer ${env.INTERN_API_KEY}` },
+            signal: ac.signal,
+            body: JSON.stringify({
+              model,
+              temperature: 0,
+              messages: [
+                { role: "system", content: `${systemPrompt}\n\n${INTERN_DECISION_HINT}` },
+                { role: "user", content: userPrompt }
+              ]
+            })
+          });
+          const data = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(`intern HTTP ${r.status}`);
+          return parseStructuredVerdict(data?.choices?.[0]?.message?.content || "");
+        } finally { clearTimeout(t); }
+      }
+
+      async function tryInternChannel() {
+        if (!env?.INTERN_API_KEY) throw new Error("中继尚未配置 Intern 审核渠道（缺少 INTERN_API_KEY）");
+        const smallModel = String(env.INTERN_SMALL_MODEL || "intern-s2");
+        const bigModel = String(env.INTERN_BIG_MODEL || "Atria-Dawn");
+        const [smallRes, bigRes] = await Promise.allSettled([callInternModel(smallModel), callInternModel(bigModel)]);
+        const small = smallRes.status === "fulfilled" ? smallRes.value : null;
+        const big = bigRes.status === "fulfilled" ? bigRes.value : null;
+        if (!small && !big) throw new Error("Intern 双模型都没有返回可用的决策 JSON");
+
+        // 合并口径：大模型没输出 → 小模型；大模型风险更低 → 小模型；大模型风险更高 → 大模型
+        let pick = null, from = "";
+        if (!big) { pick = small; from = `小模型 ${smallModel}`; }
+        else if (!small) { pick = big; from = `大模型 ${bigModel}`; }
+        else if (big.risk > small.risk) { pick = big; from = `大模型 ${bigModel}`; }
+        else { pick = small; from = `小模型 ${smallModel}`; }
+
+        const anyDeny = (small && small.decision === "deny") || (big && big.decision === "deny");
+        const finalDecision = anyDeny ? "deny" : (pick.decision === "allow" ? "allow" : "manual");
+        const reasonParts = [];
+        if (small) reasonParts.push(`小模型：${small.reason}`);
+        if (big) reasonParts.push(`大模型：${big.reason}`);
+        return {
+          decision: finalDecision,
+          reason: `${reasonParts.join("；")}（采纳${from}的风险值 ${(pick.risk * 100).toFixed(0)}%）`,
+          allowProb: pick.allow,
+          riskProb: pick.risk
+        };
+      }
+
+      // 渠道自检开关：?force=google|intern|qwen 只跑指定渠道，便于验证每一路是否活着
+      const force = String(url.searchParams.get("force") || "").toLowerCase();
+      const skipGoogle = Boolean(force) && force !== "google";
+      const skipIntern = Boolean(force) && force !== "intern";
+      const skipQwen = Boolean(force) && force !== "qwen";
+
       // 谷歌通道优先，整体失败切千问兜底；外部统一标注「正在使用最优谷歌/千问渠道」
-      if (env?.GEMINI_API_KEY) {
+      if (!skipGoogle && env?.GEMINI_API_KEY) {
         try {
           const verdict = await tryGoogleChannel();
           return jsonRes({ ok: true, channel: "google", model: CHANNEL_LABEL, limit, content: JSON.stringify(verdict) });
         } catch {}
+      }
+      if (!skipIntern && env?.INTERN_API_KEY) {
+        try {
+          const verdict = await tryInternChannel();
+          return jsonRes({ ok: true, channel: "intern", model: CHANNEL_LABEL, limit, content: JSON.stringify(verdict) });
+        } catch {}
+      }
+      if (skipQwen) {
+        return jsonRes({ ok: false, error: `渠道 ${force || "unknown"} 不可用`, model: CHANNEL_LABEL, limit, remaining }, 502);
       }
       try {
         const content = await tryQwenChannel();

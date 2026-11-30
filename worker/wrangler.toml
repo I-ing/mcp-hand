@@ -26,3 +26,8 @@ RELAY_INVITE_CODE = ""
 # 免费 Qwen 审核渠道（密钥通过 `npx wrangler secret put QWEN_API_KEY` 配置）
 QWEN_BASE_URL = "https://api.hcnsec.cn/v1"
 QWEN_MODEL = "Qwen3.8-Flash-Next"
+# Intern 决策渠道（谷歌不可用时的第二顺位；密钥通过 `npx wrangler secret put INTERN_API_KEY` 配置）
+INTERN_BASE_URL = "https://discovery-api.intern-ai.org.cn/v1"
+INTERN_SMALL_MODEL = "intern-s2"
+INTERN_BIG_MODEL = "Atria-Dawn"
+INTERN_TIMEOUT_MS = "12000"
