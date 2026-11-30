@@ -1176,6 +1176,19 @@
           </div>
         </div>
 
+        <div class="item" style="background:var(--soft);margin-top:10px;border-color:rgba(249,115,22,0.35)">
+          <div class="row" style="justify-content:space-between">
+            <div>
+              <strong style="color:#f97316">AI 辅助模式（每个操作都要你点）</strong>
+              <div class="muted">AI 仍然给出风险评分、判断理由和放行建议，但不自动执行——任何操作都会弹审批卡，由你决定放不放</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="revAssist">
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
         <div class="field">
           <label>AI 提供商</label>
           <div class="cselect full" id="csProvider"></div>
@@ -1666,6 +1679,7 @@ function loadSettingsFormFromConfig() {
   csModalTier.setValue(cfg.tier || 'balanced');
 
   $('revEnabled').checked = Boolean(rev.enabled);
+  $('revAssist').checked = (cfg.reviewMode === 'assist');
   const prov = ['free_qwen', 'gemini', 'openai'].includes(rev.provider) ? rev.provider : '';
   csProvider.setValue(prov);
   $('revBaseUrl').value = rev.baseUrl || '';
@@ -1880,8 +1894,9 @@ $('btnSaveReview').addEventListener('click', async () => {
         apiKey: $('revKey').value.trim()
       }
     });
+    await api('/api/review-mode', { mode: $('revAssist').checked ? 'assist' : 'auto' });
     $('revKey').value = '';
-    toast('AI 自动审核配置已保存到本机');
+    toast($('revAssist').checked ? '已开启 AI 辅助模式：所有操作都要你点确认' : 'AI 自动审核配置已保存到本机');
     await refresh();
   } catch (e) { toast(e.message); }
 });

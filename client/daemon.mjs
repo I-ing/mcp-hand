@@ -65,6 +65,7 @@ function defaultConfig() {
     },
     roots: [{ path: path.join(os.homedir(), "gemini-workspace"), mode: "rw" }],
     autoApprove: true,
+    reviewMode: "auto",
     maxRisk: 0.4,
     aiReview: {
       enabled: true,
@@ -636,7 +637,7 @@ async function gateSensitiveAction({ tool, command = "", path: targetPath = "", 
       const maxRisk = Number(CFG.maxRisk ?? 0.4);
       const riskScore = Number(review.metrics?.riskProb ?? 1);
       const allowOk = review.metrics?.allowProb == null || review.metrics.allowProb >= 0.7;
-      if (CFG.autoApprove && rec.status === "pending" && review.status === "done" && review.consistent === true && riskScore <= maxRisk && allowOk) {
+      if (CFG.autoApprove && CFG.reviewMode !== "assist" && rec.status === "pending" && review.status === "done" && review.consistent === true && riskScore <= maxRisk && allowOk) {
         audit({ tool: "ai_auto_approve", action: id, riskScore, maxRisk, model: review.model });
         try {
           rec.status = "running";
@@ -671,7 +672,7 @@ async function gateSensitiveAction({ tool, command = "", path: targetPath = "", 
         metrics: { riskProb, allowProb }
       };
       audit({ tool: "ai_review", action: id, status: "done", decision: verdict.decision, model: rec.review.model, summary: rec.review.summary });
-      if (CFG.autoApprove !== false && rec.status === "pending" && isAllow) {
+      if (CFG.autoApprove !== false && CFG.reviewMode !== "assist" && rec.status === "pending" && isAllow) {
         try {
           rec.status = "running";
           const result = await exec();
@@ -947,17 +948,20 @@ const uiServer = http.createServer(async (req, res) => {
   }
 
   if (p === "/api/review-mode" && req.method === "GET") {
-    return sendJson(res, 200, { ok: true, autoApprove: Boolean(CFG.autoApprove), maxRisk: CFG.maxRisk ?? 0.25, mode: CFG.autoApprove ? "auto" : "manual" });
+    return sendJson(res, 200, { ok: true, autoApprove: Boolean(CFG.autoApprove), maxRisk: CFG.maxRisk ?? 0.25, mode: CFG.reviewMode === "assist" ? "assist" : (CFG.autoApprove ? "auto" : "manual"), reviewMode: CFG.reviewMode || "auto" });
   }
 
   if (p === "/api/review-mode" && req.method === "POST") {
     try {
       const body = await readReqJson(req);
       const next = { ...CFG };
+      if (body.mode === "assist") { next.reviewMode = "assist"; next.autoApprove = true; }
+      else if (body.mode === "auto") { next.reviewMode = "auto"; next.autoApprove = true; }
+      else if (body.mode === "manual") { next.reviewMode = "auto"; next.autoApprove = false; }
       if (typeof body.autoApprove === "boolean") next.autoApprove = body.autoApprove;
       if (body.maxRisk != null) next.maxRisk = Math.max(0, Math.min(1, Number(body.maxRisk) || 0));
       saveConfig(next);
-      return sendJson(res, 200, { ok: true, autoApprove: next.autoApprove, maxRisk: next.maxRisk });
+      return sendJson(res, 200, { ok: true, autoApprove: next.autoApprove, maxRisk: next.maxRisk, mode: next.reviewMode === "assist" ? "assist" : (next.autoApprove ? "auto" : "manual") });
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: err.message });
     }

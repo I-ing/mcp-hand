@@ -1,4 +1,4 @@
-# Gemini Hand Open
+# mcp-hand
 
 一个**零依赖、跨平台、多租户**的本地 MCP（Model Context Protocol）桥接工具。任何人都可以在本地 3 分钟启动（没装 Node.js 也能自动拉取便携版运行环境），将自己的工作区安全暴露给 Gemini / Claude / Cursor 等支持远程 MCP 的 AI 客户端。
 
@@ -10,7 +10,10 @@
 - **两种公网接入方式，首次打开可视化引导**
   - **免费公网中继（推荐）**：支持账号注册/登录、**TOTP 2FA 双重验证**与**一次性恢复码**；每个账号独占隔离的 Durable Object 房间与专属后缀 MCP 链接，并支持 **OAuth 2.0 自动发现与授权**。
   - **私有自托管**：一行命令将 `worker/worker.mjs` 部署到自己的 Cloudflare Workers，在本地控制台填入自定义中继域名即可实时重连。
-- **三通道 AI 自动审核（可随时关闭改手动审批）**
+- **三档审核模式 × 三通道 AI 引擎**
+  - **自动审核**：AI 判定为低风险的操作直接放行，"意图存疑"的才弹审批卡。
+  - **AI 辅助（新增）**：AI 照常给出风险评分、判断理由与放行建议，但一条都不自动执行——任何操作都会弹审批卡，由你点确认。
+  - **手动审批**：完全关掉 AI 分析，只保留最简单的允许 / 拒绝。
   - **内置免费 Qwen 渠道**：无需自备 API Key，开箱即用（云端按单 IP 每日限流）。
   - **Google AI Studio 双模型**：默认由 `gemini-decision-1` + `gemini-3.5-flash-lite` 并行联合裁决（可在设置中关闭 Decision 模型仅跑单模型）。
   - **OpenAI 兼容接口（BYOK）**：支持 OpenAI、DeepSeek、OpenRouter、Ollama 或任意中转站（自定义 Base URL / API Key / Model）。
@@ -21,7 +24,7 @@
 ## 目录结构
 
 ```text
-gemini-hand-open/
+mcp-hand/
 ├── client/
 │   ├── daemon.mjs          # 零依赖本地守护进程（WS 出站、路径沙箱、快照/回收站、审批与持久化）
 │   ├── review-engine.mjs   # AI 审核调度与超时降级引擎
@@ -52,7 +55,7 @@ gemini-hand-open/
 
 ### 3. 配置工作区与 AI 自动审核
 1. **工作区管理**：添加允许 AI 访问的本地目录，并分别指定 `rw`（读写）或 `ro`（只读）权限；默认仅开放 `~/gemini-workspace`。
-2. **AI 自动审核**：默认可使用内置免费 Qwen 渠道，也可在「设置 → AI 自动审核」切换为 Google AI Studio 双模型或自定义 OpenAI 兼容接口并点击「测试连接」验证。
+2. **AI 自动审核**：默认可使用内置免费 Qwen 渠道，也可在「设置 → AI 自动审核」切换为 Google AI Studio 双模型或自定义 OpenAI 兼容接口并点击「测试连接」验证。同一页还能选择三档审核模式：自动审核（低风险放行）、**AI 辅助（每个操作都要你点）**、手动审批（无 AI 分析）。
 
 ### 4. 绑定到 MCP 客户端
 在控制台顶部复制你的专属 MCP 地址并粘贴到支持远程 Streamable HTTP / SSE MCP 的客户端（如 Gemini、Claude、Cursor 等）中即可开始使用；若需轮换凭证，可在设置中一键重置 Token。
