@@ -544,13 +544,13 @@ export default {
       const parseDecisionText = (raw) => {
         const s = String(raw || "").trim();
         const match = s.match(/\{[\s\S]*\}/);
-        if (!match) return { decision: "manual", reason: "审核模型未返回合法 JSON，转人工确认" };
+        if (!match) return null;
         try {
           const obj = JSON.parse(match[0]);
-          const dec = ["allow", "deny", "manual"].includes(obj.decision) ? obj.decision : "manual";
-          return { decision: dec, reason: String(obj.reason || "").slice(0, 200) || "AI 审核完成" };
+          if (!["allow", "deny", "manual"].includes(obj.decision)) return null;
+          return { decision: obj.decision, reason: String(obj.reason || "").slice(0, 200) || "AI 审核完成" };
         } catch {
-          return { decision: "manual", reason: "审核结果解析失败，转人工确认" };
+          return null;
         }
       };
 
@@ -607,12 +607,23 @@ export default {
       async function tryGoogleChannel() {
         // flash-lite 二选一：3.5 优先，失败自动换 3.1
         const liteModels = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
-        let lite = null, usedLite = "";
+        let lite = null;
         for (const m of liteModels) {
-          try { lite = parseDecisionText(await callGeminiJson(m)); usedLite = m; break; } catch {}
+          try {
+            const parsed = parseDecisionText(await callGeminiJson(m));
+            if (parsed) { lite = parsed; break; }
+          } catch {}
         }
-        if (!lite) throw new Error("flash-lite 渠道全部不可用");
-        const dec = await callGeminiDecision(); // decision 失败 → 谷歌通道整体失败，走千问兜底
+        const dec = await callGeminiDecision(); // decision 失败 → 谷歌通道整体失败，走下一顺位
+        // 备用模型解析不出 JSON 时不再一票否决，改为以决策模型（gemini-decision-1）的结论为准
+        if (!lite) {
+          return {
+            decision: dec.decision,
+            reason: `${dec.reason}（备用模型未返回可用 JSON，以决策模型为准）`,
+            allowProb: dec.allowProb,
+            riskProb: dec.riskProb
+          };
+        }
         const final = (lite.decision === "deny" || dec.decision === "deny")
           ? "deny"
           : (lite.decision === "allow" && dec.decision === "allow")
