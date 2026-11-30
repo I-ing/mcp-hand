@@ -59,12 +59,67 @@ const USAGE_GUIDE = [
   "五、30 秒之后的收尾",
   "仍然没结果就停下来，明确告诉用户：「我在等第 N 步的确认，命令是 …，它可能会 …，如果你觉得该换个做法我可以改」。不要空转、不要静默干等、不要换一条等价命令绕过审批。",
   "",
-  "六、其他常用姿势",
+  "六、改文件、删文件优先用内置工具，不要动用终端",
+  "- 改文件用 fs_write / fs_edit，删文件用 fs_delete，列目录用 fs_list，读文件用 fs_read。",
+  "- 只有走这些内置工具，才会生成写前快照、删除才会进回收站：删错了能还原，改错了能回滚。",
+  "- 用 sh_run 跑 rm / del / mv / 重定向覆盖这类命令，会绕过快照和软删除，删掉就是真删掉，改错就找不回来。",
+  "- 所以除非内置工具确实做不到（编译、跑测试、git、启动服务、批量清理），否则一律用内置工具。",
+  "",
+  "七、其他常用姿势",
   "- 提问用 ctl_ask_user，进度用 ctl_report，任务清单用 ctl_todo。",
   "- 开发服务器、watch 构建这类长任务用 sh_run 的 background=true，再用 sh_job_output 拉日志。",
   "- 大文件分段读用 fs_read 的 offset/limit；整写前先用 fs_read 拿 expected_sha256 防覆盖。"
 ].join("\n");
 const SESSION_GAP_MS = 20 * 60 * 1000;
+
+// -------- 快照 / 回收站占用看护（超过 1 GB 时在下一次工具调用提醒 AI 用终端清理） --------
+const GUARD_LIMIT_BYTES = 1024 * 1024 * 1024;
+const GUARD_RECHECK_MS = 15000;
+let guardCache = { at: 0, bytes: 0 };
+
+function dirBytes(dir) {
+  let total = 0;
+  const stack = [dir];
+  while (stack.length) {
+    const cur = stack.pop();
+    let entries = [];
+    try { entries = fs.readdirSync(cur, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      const p = path.join(cur, e.name);
+      try {
+        if (e.isDirectory()) stack.push(p);
+        else total += fs.statSync(p).size;
+      } catch {}
+    }
+  }
+  return total;
+}
+
+function guardBytes() {
+  const now = Date.now();
+  if (now - guardCache.at < GUARD_RECHECK_MS) return guardCache.bytes;
+  let bytes = 0;
+  try { bytes = dirBytes(SNAP_DIR) + dirBytes(TRASH_DIR); } catch {}
+  guardCache = { at: now, bytes };
+  return bytes;
+}
+
+function guardNotice() {
+  const bytes = guardBytes();
+  if (bytes < GUARD_LIMIT_BYTES) return "";
+  const gb = (bytes / 1024 / 1024 / 1024).toFixed(2);
+  return [
+    `【存储提醒 · 快照与回收站已占用 ${gb} GB，超过 1 GB 上限】`,
+    "回滚快照和回收站是兜底手段，不是长期仓库。这一次请顺手处理掉，按顺序来：",
+    `1) 先调 sh_run 用终端看占用（这一步必须用终端，内置工具没有批量统计和清理能力）：`,
+    `   - Windows：dir /s .hand\\snapshots 与 dir /s .hand\\trash`,
+    `   - Unix：du -sh .hand/snapshots .hand/trash`,
+    "2) 清掉过期的快照和回收站项，保留最近仍需回滚的几条；清理属于删除操作，会被审批，reason 里写清删的是什么、影响哪些回滚点。",
+    "3) 不要为了省空间把用户刚删、还在犹豫的东西一起清掉；拿不准就先只清最旧的。",
+    "4) 处理完用 ctl_report 汇报释放了多少空间。"
+  ].join("\n");
+}
+
 let lastToolCallAt = 0;
 const PROGRESS_FILE = path.join(HAND_DIR, "progress.json");
 
@@ -819,8 +874,14 @@ function connectRelay() {
       const gapMs = lastToolCallAt ? nowTs - lastToolCallAt : Number.MAX_SAFE_INTEGER;
       lastToolCallAt = nowTs;
       const reply = await handleTool(msg.tool, msg.args || {});
+      const guides = [];
       if (gapMs > SESSION_GAP_MS && msg.tool !== "probe_echo" && msg.tool !== "probe_sleep" && reply && typeof reply === "object") {
-        reply._guide = USAGE_GUIDE;
+        guides.push(USAGE_GUIDE);
+      }
+      const guard = guardNotice();
+      if (guard) guides.push(guard);
+      if (guides.length && reply && typeof reply === "object") {
+        reply._guide = guides.join("\n\n");
       }
       try { ws.send(JSON.stringify({ id: msg.id, ...reply })); } catch {}
     });
