@@ -62,7 +62,7 @@ if ! command -v node >/dev/null 2>&1 && [ "$NODE_EXE" = "node" ]; then
 fi
 
 echo "=================================================="
-echo "  Gemini Hand Open - 本地 MCP 桥接服务启动中..."
+echo "  mcp-hand - 本地 MCP 桥接服务启动中..."
 echo "  就绪后将自动打开本地控制台"
 echo "=================================================="
 echo ""

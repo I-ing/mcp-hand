@@ -1536,7 +1536,7 @@ uiServer.on("error", async (err) => {
 uiServer.listen(uiPort, "127.0.0.1", () => {
   const localUrl = `http://127.0.0.1:${uiPort}`;
   console.log(`\n=======================================================`);
-  console.log(`  gemini-hand-open v${VERSION} 已启动！`);
+  console.log(`  mcp-hand v${VERSION} 已启动！`);
   console.log(`  本地控制台：${localUrl}`);
   console.log(`  专属 MCP 地址：${mcpEndpointUrl()}`);
   console.log(`=======================================================\n`);

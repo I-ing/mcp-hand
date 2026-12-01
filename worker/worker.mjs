@@ -15,8 +15,8 @@
 
 const VERSION = "1.0.0";
 const PROTOCOL = "2025-11-25";
-const SERVER_NAME = "gemini-hand-open";
-const INSTRUCTIONS = "gemini-hand-open 提供本机工作区文件、Git 与受控终端能力。首次操作前请先调用 ws_info 查看允许的工作区路径与安全策略；遇到 needs_confirmation 时不要在第一次返回时就停下来，应每 5 秒调用 hand_confirm(action_id) 轮询，累计约 30 秒；30 秒仍未通过就怀疑这条指令在人工看来属于危险操作，改用更小粒度、意图更清晰的写法（绝对路径、一次一件事、删除走回收站、拆步骤），并在 reason 里写清影响范围；仍无结果再停下来向用户说明在等哪一步，不要空转、不要换命令绕过审批。";
+const SERVER_NAME = "mcp-hand";
+const INSTRUCTIONS = "mcp-hand 提供本机工作区文件、Git 与受控终端能力。首次操作前请先调用 ws_info 查看允许的工作区路径与安全策略；遇到 needs_confirmation 时不要在第一次返回时就停下来，应每 5 秒调用 hand_confirm(action_id) 轮询，累计约 30 秒；30 秒仍未通过就怀疑这条指令在人工看来属于危险操作，改用更小粒度、意图更清晰的写法（绝对路径、一次一件事、删除走回收站、拆步骤），并在 reason 里写清影响范围；仍无结果再停下来向用户说明在等哪一步，不要空转、不要换命令绕过审批。";
 
 const TOOLS = [
   { name: "probe_echo", description: "原样返回 msg，链路连通性探针。", inputSchema: { type: "object", properties: { msg: { type: "string" } }, required: ["msg"] } },
@@ -299,7 +299,7 @@ export class DeviceHub {
       const payload = await request.json().catch(() => ({}));
       const sockets = this.state.getWebSockets();
       if (!sockets.length) {
-        return jsonRes({ ok: false, error: "agent_offline", message: "本机客户端未在线，请先启动本地 gemini-hand-open。" });
+        return jsonRes({ ok: false, error: "agent_offline", message: "本机客户端未在线，请先启动本地 mcp-hand。" });
       }
       const id = ++this.seq;
       const frame = JSON.stringify({ id, tool: payload.tool, args: payload.args || {} });
@@ -985,7 +985,7 @@ export default {
     // 首页说明
     if (p === "/" || p === "") {
       return new Response(
-        `<!doctype html><meta charset="utf-8"><title>gemini-hand-open Relay</title><body style="font-family:system-ui;max-width:680px;margin:48px auto;padding:0 20px;line-height:1.8"><h1>gemini-hand-open · 多租户 MCP 中继</h1><p>本服务为多设备隔离的轻量 WebSocket ↔ MCP 转发中继，不保存任何用户文件或 API Key。</p><p>在本地运行 <code>node client/daemon.mjs</code> 即可自动生成专属 <code>deviceId</code> 与 MCP 绑定链接。</p></body>`,
+        `<!doctype html><meta charset="utf-8"><title>mcp-hand Relay</title><body style="font-family:system-ui;max-width:680px;margin:48px auto;padding:0 20px;line-height:1.8"><h1>mcp-hand · 多租户 MCP 中继</h1><p>本服务为多设备隔离的轻量 WebSocket ↔ MCP 转发中继，不保存任何用户文件或 API Key。</p><p>在本地运行 <code>node client/daemon.mjs</code> 即可自动生成专属 <code>deviceId</code> 与 MCP 绑定链接。</p></body>`,
         { headers: { "content-type": "text/html; charset=utf-8" } }
       );
     }

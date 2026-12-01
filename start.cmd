@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 chcp 65001 >nul
-title Gemini Hand Open
+title mcp-hand
 
 rem ---- locate Node.js: system PATH -> local .runtime -> auto download from mirror ----
 set "NODE_EXE="
@@ -25,7 +25,7 @@ if not defined NODE_EXE (
 )
 
 echo ==================================================
-echo   Gemini Hand Open - local MCP bridge starting...
+echo   mcp-hand - local MCP bridge starting...
 echo   Browser will open automatically when ready.
 echo ==================================================
 echo.

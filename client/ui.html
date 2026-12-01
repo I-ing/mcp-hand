@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Gemini Hand · 本地指挥中心</title>
+<title>mcp-hand · 本地指挥中心</title>
 <style>
   :root {
     --bg: #eef2ff;
@@ -947,7 +947,7 @@
     <div class="brand">
       <div class="logo">H</div>
       <div>
-        <span class="brand-name">Gemini Hand</span>
+        <span class="brand-name">mcp-hand</span>
         <span class="brand-sub">本地指挥中心</span>
       </div>
     </div>
@@ -1101,7 +1101,7 @@
         <input type="text" id="betaBridgeUrl" class="mono" placeholder="桥接地址（留空默认用工位服务 /api/bridge）">
         <div class="row">
           <input type="text" id="betaBridgeTarget" class="mono" style="width:120px" value="broadcast" placeholder="目标工位">
-          <input type="text" id="betaBridgeMsg" class="grow mono" value="ping from gemini-hand-open" placeholder="测试消息">
+          <input type="text" id="betaBridgeMsg" class="grow mono" value="ping from mcp-hand" placeholder="测试消息">
         </div>
         <div class="row">
           <button class="btn primary sm" id="btnBridgePing">测试连通性</button>
@@ -1379,7 +1379,7 @@
       <div class="row" style="justify-content:space-between;align-items:flex-start">
         <div>
           <span class="tag" id="onboardBadge" style="background:var(--indigo-soft);color:var(--indigo)">首次配置 · 必须完成</span>
-          <h2 id="onboardTitle" style="font-size:20px;font-weight:800;margin-top:6px">欢迎使用 Gemini Hand，请选择公网接入方式</h2>
+          <h2 id="onboardTitle" style="font-size:20px;font-weight:800;margin-top:6px">欢迎使用 mcp-hand，请选择公网接入方式</h2>
           <div class="muted">每个用户独立隔离专属 MCP 后缀，完成接入后即可进入本地指挥中心。</div>
         </div>
         <button type="button" class="btn sm" id="btnCloseOnboard" style="display:none">× 关闭</button>
@@ -2195,7 +2195,7 @@ let notifyDismissed = localStorage.getItem('mcphand_notify_dismissed') === '1';
 let desktopNotifyOn = localStorage.getItem('mcphand_desktop_notify') !== '0';
 let audioCtx = null;
 let titleTimer = null;
-const TITLE_BASE = 'Gemini Hand · 本地面板中心';
+const TITLE_BASE = 'mcp-hand · 本地面板中心';
 
 function notifySupported() { return typeof window !== 'undefined' && 'Notification' in window; }
 
@@ -2677,9 +2677,9 @@ async function refresh() {
 }
 
 /* ---------------- 多用户首次引导 / 2FA / 自托管交互 ---------------- */
-const AGENT_MD_GUIDE = `# Gemini Hand 自托管公网中继部署指南（请 AI Agent 执行）
+const AGENT_MD_GUIDE = `# mcp-hand 自托管公网中继部署指南（请 AI Agent 执行）
 
-请帮我把当前 \`gemini-hand-open\` 项目的 \`worker/worker.mjs\` 部署为专属公网 MCP 中继，并返回最终的公网 URL：
+请帮我把当前 \`mcp-hand\` 项目的 \`worker/worker.mjs\` 部署为专属公网 MCP 中继，并返回最终的公网 URL：
 
 1. 进入项目根目录下的 \`worker/\` 目录，检查 \`wrangler.toml\` 配置（包含 Durable Object 绑定 \`HUB\` -> \`DeviceHub\`）。
 2. 检查本机是否安装 \`wrangler\`（\`npx wrangler --version\`）以及是否已登录 Cloudflare（\`npx wrangler whoami\`）；如未登录请引导我执行 \`npx wrangler login\`。
@@ -2687,7 +2687,7 @@ const AGENT_MD_GUIDE = `# Gemini Hand 自托管公网中继部署指南（请 AI
 4. （可选）如需开启免费 Qwen 自动审核通道，请通过 \`npx wrangler secret put QWEN_API_KEY\` 配置密钥。
 5. 将最终生成的公网 HTTPS 地址发给我，我将粘贴回本地控制台完成连接。`;
 
-const VPS_ONELINER = `git clone https://github.com/your-org/gemini-hand-open.git && cd gemini-hand-open/worker && npx wrangler login && npx wrangler deploy`;
+const VPS_ONELINER = `git clone https://github.com/MCJF28/mcp-hand.git && cd mcp-hand/worker && npx wrangler login && npx wrangler deploy`;
 
 $('obAgentMd').textContent = AGENT_MD_GUIDE;
 $('obVpsCmd').textContent = VPS_ONELINER;
