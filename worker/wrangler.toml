@@ -3,6 +3,10 @@ main = "worker.mjs"
 compatibility_date = "2026-11-01"
 workers_dev = true
 
+routes = [
+  { pattern = "mcp.corewind.cc.cd", custom_domain = true }
+]
+
 # Durable Object：每个 deviceId 独占一个 DeviceHub 实例，彻底隔离多用户设备
 [[durable_objects.bindings]]
 name = "HUB"
