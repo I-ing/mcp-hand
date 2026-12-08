@@ -1,12 +1,7 @@
-name = "gemini-hand-open"
+name = "mcp-hand"
 main = "worker.mjs"
 compatibility_date = "2026-11-01"
-workers_dev = false
-
-# 域名声明必须写全：wrangler 每次 deploy 都按这里对账，没列的绑定会被删掉（踩过）
-routes = [
-  { pattern = "gemini.mcjf.site", custom_domain = true }
-]
+workers_dev = true
 
 # Durable Object：每个 deviceId 独占一个 DeviceHub 实例，彻底隔离多用户设备
 [[durable_objects.bindings]]
@@ -18,21 +13,14 @@ tag = "v1"
 new_sqlite_classes = ["DeviceHub"]
 
 [vars]
-# 留空则仅开放多租户 /u/:deviceId/* 路由
 LEGACY_AGENT_KEY = ""
-# 允许任何人使用公共中继
 PUBLIC_RELAY = "1"
 RELAY_INVITE_CODE = ""
-# 免费 Qwen 审核渠道（密钥通过 `npx wrangler secret put QWEN_API_KEY` 配置）
 QWEN_BASE_URL = "https://api.hcnsec.cn/v1"
 QWEN_MODEL = "Qwen3.8-Flash-Next"
-# Intern 决策渠道（谷歌不可用时的第二顺位；密钥通过 `npx wrangler secret put INTERN_API_KEY` 配置）
-# 小模型走 SystemOne 协议（/v1/systemone，不生成文本、直接返回 noul 概率）
-# 大模型走 OpenAI 协议（/v1/chat/completions，要求输出决策 JSON）
 INTERN_BASE_URL = "https://discovery-api.intern-ai.org.cn/v1"
 INTERN_SYSTEMONE_URL = "https://discovery-api.intern-ai.org.cn/v1/systemone"
 INTERN_SMALL_MODEL = "intern-decision-4b"
 INTERN_BIG_MODEL = "Atria-Dawn"
-# 决策模型实测 0.3s 级别，给 8 秒足够；大模型给 15 秒
 INTERN_SMALL_TIMEOUT_MS = "8000"
 INTERN_BIG_TIMEOUT_MS = "15000"
